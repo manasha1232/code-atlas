@@ -2,6 +2,16 @@
 
 All notable changes to CodeAtlas are documented in this file.
 
+## [0.3.0] - 2026-12-16
+
+### Added
+- Shields-style SVG status badge generator (`codeatlas.badges`, `codeatlas badge`, and `--badge`).
+- OASIS SARIF 2.1.0 exporter (`codeatlas.sarif` and `--sarif`) for GitHub Code Scanning.
+- AST class cohesion (`ClassMetric` / LCOM4) and module Maintainability Index (`codeatlas.cohesion`, `--min-mi`).
+- Incremental file-hash analysis cache (`codeatlas.cache`, `--cache`) for faster repeated runs.
+- `codeatlas init` subcommand to generate starter `.codeatlas.toml` configuration.
+- Complexity distribution histogram, Maintainability Index column, and Copy Mermaid button in the HTML dashboard.
+
 ## [0.2.0] - 2026-12-15
 
 ### Added

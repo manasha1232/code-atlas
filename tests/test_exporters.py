@@ -73,6 +73,7 @@ class ExporterTests(unittest.TestCase):
         report = _sample_report()
         md = format_markdown_report(report)
         self.assertIn("# CodeAtlas Report: `demo`", md)
+        self.assertIn("Avg Maintainability", md)
         self.assertIn("## Circular Dependencies", md)
         self.assertIn("```mermaid", md)
 
@@ -89,6 +90,7 @@ class ExporterTests(unittest.TestCase):
         self.assertEqual(len(rows), 2)
         self.assertEqual(rows[0]["module_name"], "pkg.alpha")
         self.assertEqual(rows[0]["max_complexity"], "4")
+        self.assertIn("maintainability_index", rows[0])
 
 
 if __name__ == "__main__":

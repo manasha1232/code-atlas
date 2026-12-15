@@ -133,8 +133,53 @@ def _merge_config(args: argparse.Namespace) -> CodeAtlasConfig:
     )
 
 
+def _export_files(report: ProjectReport, args: argparse.Namespace, top_n: int) -> None:
+    """Write any requested HTML, Markdown, Mermaid, CSV, or file JSON artifacts."""
+    if args.html:
+        _write_text_file(args.html, render_html_report(report, live_mode=False))
+    if args.markdown:
+        _write_text_file(args.markdown, format_markdown_report(report, top_n=top_n))
+    if args.mermaid:
+        _write_text_file(args.mermaid, format_mermaid_graph(report))
+    if args.csv:
+        _write_text_file(args.csv, format_csv_report(report))
+    if args.json and args.json != "-":
+        _write_text_file(args.json, format_json_report(report))
+
+
+def _run_analyze(args: argparse.Namespace) -> int:
+    """Execute the `analyze` subcommand and return an exit status code."""
+    cfg = _merge_config(args)
+    report = analyze_project(
+        args.path,
+        exclude=cfg.exclude,
+        include_type_checking=cfg.include_type_checking,
+    )
+    _export_files(report, args, cfg.top)
+
+    if args.json == "-":
+        print(format_json_report(report))
+    else:
+        use_color = not args.no_color and sys.stdout.isatty()
+        print(format_terminal_report(report, color=use_color, top_n=cfg.top))
+
+    violations = evaluate_gates(
+        report,
+        fail_on_cycles=cfg.fail_on_cycles,
+        max_complexity=cfg.max_complexity,
+        max_nesting=cfg.max_nesting,
+        max_function_sloc=cfg.max_function_sloc,
+        min_doc_coverage=cfg.min_doc_coverage,
+    )
+    for msg in violations:
+        print(f"GATE FAILED: {msg}", file=sys.stderr)
+    return 1 if violations else 0
+
+
 
 def main(argv: Sequence[str] | None = None) -> int:
     """Entry point for the `codeatlas` CLI."""
-    _build_parser().parse_args(argv)
+    args = _build_parser().parse_args(argv)
+    if args.command == "analyze":
+        return _run_analyze(args)
     return 0

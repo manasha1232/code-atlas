@@ -244,6 +244,7 @@ _HTML_TEMPLATE = """<!DOCTYPE html>
               <th data-key="afferent_coupling">Ca</th>
               <th data-key="efferent_coupling">Ce</th>
               <th data-key="instability">Instability</th>
+              <th data-key="maintainability_index">MI</th>
               <th data-key="docstring_coverage">Doc %</th>
             </tr>
           </thead>
@@ -254,7 +255,7 @@ _HTML_TEMPLATE = """<!DOCTYPE html>
 
     <div class="card">
       <div class="card-head">
-        <h2>Circular Dependencies &amp; Signals</h2>
+        <h2>Circular Dependencies &amp; Complexity Distribution</h2>
         <span class="sub" id="cycles-sub"></span>
       </div>
       <div class="card-body">
@@ -329,6 +330,7 @@ function renderKPIs() {
     { label: "Code SLOC", value: s.total_sloc, hint: `${s.total_loc} total LOC` },
     { label: "Functions", value: s.total_functions, hint: `Avg CC ${s.avg_complexity}` },
     { label: "Max Complexity", value: s.max_complexity, hint: "McCabe threshold 10" },
+    { label: "Maintainability", value: `${s.avg_maintainability ?? 100}`, hint: "Avg MI (0-100)" },
     { label: "Circular Deps", value: s.cycle_count, hint: s.cycle_count === 0 ? "Acyclic graph" : "Cycles detected" },
     { label: "Doc Coverage", value: `${s.docstring_coverage}%`, hint: "Modules, classes, fns" }
   ];
@@ -363,7 +365,7 @@ function renderInspector(modName) {
     <div style="display:grid;gap:10px">
       <div>
         <div class="mono" style="font-size:15px;font-weight:700">${esc(mod.module_name)}</div>
-        <div class="sub">SLOC ${mod.sloc} · Ca=${mod.afferent_coupling} · Ce=${mod.efferent_coupling} · I=${mod.instability} · Docs ${mod.docstring_coverage}%</div>
+        <div class="sub">SLOC ${mod.sloc} · MI=${mod.maintainability_index ?? 100} · Ca=${mod.afferent_coupling} · Ce=${mod.efferent_coupling} · I=${mod.instability} · Docs ${mod.docstring_coverage}%</div>
       </div>
       <div>
         <div class="sub">Imports (${mod.internal_imports.length} internal, ${mod.external_imports.length} external)</div>
@@ -403,6 +405,7 @@ function renderTables() {
       <td>${m.afferent_coupling}</td>
       <td>${m.efferent_coupling}</td>
       <td>${m.instability}</td>
+      <td>${m.maintainability_index ?? 100}</td>
       <td>${m.docstring_coverage}%</td>
     </tr>
   `).join("");

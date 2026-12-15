@@ -27,7 +27,7 @@ jobs:
           PYTHONPATH: src
         run: python -m unittest discover -s tests -v
 
-      - name: Run CodeAtlas quality gate on itself
+      - name: Run CodeAtlas quality gate and emit SARIF/badge on itself
         env:
           PYTHONPATH: src
-        run: python -m codeatlas analyze src --fail-on-cycles --max-complexity 15 --max-nesting 5 --min-doc-coverage 95 --no-color
+        run: python -m codeatlas analyze src --fail-on-cycles --max-complexity 15 --max-nesting 5 --min-doc-coverage 95 --sarif codeatlas.sarif --badge health.svg --no-color

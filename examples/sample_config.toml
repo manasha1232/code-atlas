@@ -1,0 +1,16 @@
+# Example CodeAtlas Configuration (.codeatlas.toml)
+
+exclude = [
+  "build/*",
+  "dist/*",
+  "fixtures/*",
+]
+include_type_checking = false
+use_cache = true
+fail_on_cycles = true
+max_complexity = 15
+max_nesting = 5
+max_function_sloc = 90
+min_doc_coverage = 90.0
+min_maintainability = 20.0
+top = 10

@@ -186,6 +186,7 @@ _HTML_TEMPLATE = """<!DOCTYPE html>
   </div>
   <div class="actions">
     <input type="search" id="search-box" placeholder="Filter modules or functions..." />
+    <button id="download-json-btn" title="Download report JSON">Export JSON</button>
     __REANALYZE_BTN__
   </div>
 </header>

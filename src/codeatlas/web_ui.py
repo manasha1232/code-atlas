@@ -718,3 +718,78 @@ def render_html_report(report: ProjectReport, *, live_mode: bool = False) -> str
     return rendered
 
 
+def create_server(
+    root: str | Path,
+    *,
+    port: int = 8765,
+    exclude: tuple[str, ...] = (),
+    include_type_checking: bool = False,
+) -> ThreadingHTTPServer:
+    """Create a local `ThreadingHTTPServer` serving the live CodeAtlas dashboard."""
+    target_root = Path(root).resolve()
+
+    class _CodeAtlasHandler(BaseHTTPRequestHandler):
+        """HTTP request handler serving dashboard HTML and JSON API."""
+
+        def do_GET(self) -> None:
+            """Handle GET `/` and `/api/report` endpoints."""
+            if self.path in ("/", "/index.html"):
+                report = analyze_project(
+                    target_root,
+                    exclude=exclude,
+                    include_type_checking=include_type_checking,
+                )
+                payload = render_html_report(report, live_mode=True).encode("utf-8")
+                self._send_bytes(payload, "text/html; charset=utf-8")
+            elif self.path == "/api/report":
+                report = analyze_project(
+                    target_root,
+                    exclude=exclude,
+                    include_type_checking=include_type_checking,
+                )
+                payload = json.dumps(report.to_dict()).encode("utf-8")
+                self._send_bytes(payload, "application/json; charset=utf-8")
+            else:
+                self.send_error(HTTPStatus.NOT_FOUND, "Not Found")
+
+        def _send_bytes(self, payload: bytes, content_type: str) -> None:
+            """Send HTTP 200 response with the given payload and content type."""
+            self.send_response(HTTPStatus.OK)
+            self.send_header("Content-Type", content_type)
+            self.send_header("Content-Length", str(len(payload)))
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            self.wfile.write(payload)
+
+        def log_message(self, format: str, *args: Any) -> None:  # noqa: A002
+            """Suppress default stderr request logging."""
+
+    return ThreadingHTTPServer(("127.0.0.1", port), _CodeAtlasHandler)
+
+
+def serve_report(
+    root: str | Path,
+    *,
+    port: int = 8765,
+    open_browser: bool = True,
+    exclude: tuple[str, ...] = (),
+    include_type_checking: bool = False,
+) -> None:
+    """Start the local CodeAtlas web server until interrupted."""
+    server = create_server(
+        root,
+        port=port,
+        exclude=exclude,
+        include_type_checking=include_type_checking,
+    )
+    actual_port = server.server_address[1]
+    url = f"http://127.0.0.1:{actual_port}/"
+    print(f"CodeAtlas dashboard running at {url} (Ctrl+C to stop)")
+    if open_browser:
+        webbrowser.open(url)
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        print("\nShutting down CodeAtlas server.")
+    finally:
+        server.server_close()

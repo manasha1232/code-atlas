@@ -186,7 +186,6 @@ _HTML_TEMPLATE = """<!DOCTYPE html>
   </div>
   <div class="actions">
     <input type="search" id="search-box" placeholder="Filter modules or functions..." />
-    <button id="download-json-btn" title="Download report JSON">Export JSON</button>
     __REANALYZE_BTN__
   </div>
 </header>
@@ -297,4 +296,425 @@ _HTML_TEMPLATE = """<!DOCTYPE html>
     </div>
   </section>
 </main>
+
+<script>
+let REPORT = __REPORT_JSON__;
+const LIVE_MODE = __LIVE_MODE__;
+let sortKey = "max_complexity";
+let sortAsc = false;
+let filterText = "";
+let selectedModule = null;
+
+function esc(value) {
+  return String(value)
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+
+function badgeClass(value, warnAt, badAt) {
+  if (value >= badAt) return "badge-bad";
+  if (value >= warnAt) return "badge-warn";
+  return "badge-ok";
+}
+
+function renderKPIs() {
+  const s = REPORT.summary;
+  const healthClass = s.health_score >= 85 ? "badge-ok" : s.health_score >= 65 ? "badge-warn" : "badge-bad";
+  const cards = [
+    { label: "Health Score", value: `<span class="badge ${healthClass}" style="font-size:18px;padding:4px 10px">${s.health_score}/100</span>`, hint: "Architecture & complexity" },
+    { label: "Modules", value: s.module_count, hint: `${s.skipped_file_count} skipped` },
+    { label: "Code SLOC", value: s.total_sloc, hint: `${s.total_loc} total LOC` },
+    { label: "Functions", value: s.total_functions, hint: `Avg CC ${s.avg_complexity}` },
+    { label: "Max Complexity", value: s.max_complexity, hint: "McCabe threshold 10" },
+    { label: "Circular Deps", value: s.cycle_count, hint: s.cycle_count === 0 ? "Acyclic graph" : "Cycles detected" },
+    { label: "Doc Coverage", value: `${s.docstring_coverage}%`, hint: "Modules, classes, fns" }
+  ];
+  document.getElementById("kpi-row").innerHTML = cards.map(c =>
+    `<div class="kpi"><div class="label">${c.label}</div><div class="value">${c.value}</div><div class="hint">${c.hint}</div></div>`
+  ).join("");
+}
+
+function renderInspector(modName) {
+  selectedModule = modName;
+  const mod = REPORT.modules.find(m => m.module_name === modName);
+  const body = document.getElementById("inspector-body");
+  if (!mod) {
+    document.getElementById("inspector-sub").textContent = "Click a node or row";
+    body.innerHTML = `<p class="inspector-empty">Select any module in the graph or table to inspect its dependencies, coupling metrics, and functions.</p>`;
+    return;
+  }
+  const dependents = REPORT.modules
+    .filter(m => m.internal_imports.includes(mod.module_name))
+    .map(m => m.module_name);
+  document.getElementById("inspector-sub").textContent = mod.relative_path;
+  const fnItems = mod.functions.slice(0, 12).map(fn =>
+    `<div class="item">
+      <div style="display:flex;justify-content:space-between;gap:8px">
+        <span class="mono">${esc(fn.qualified_name)}</span>
+        <span class="badge ${badgeClass(fn.cyclomatic_complexity, 8, 15)}">CC ${fn.cyclomatic_complexity}</span>
+      </div>
+      <div class="sub">L${fn.lineno}-${fn.end_lineno} · depth ${fn.max_nesting} · sloc ${fn.sloc}</div>
+    </div>`
+  ).join("");
+  body.innerHTML = `
+    <div style="display:grid;gap:10px">
+      <div>
+        <div class="mono" style="font-size:15px;font-weight:700">${esc(mod.module_name)}</div>
+        <div class="sub">SLOC ${mod.sloc} · Ca=${mod.afferent_coupling} · Ce=${mod.efferent_coupling} · I=${mod.instability} · Docs ${mod.docstring_coverage}%</div>
+      </div>
+      <div>
+        <div class="sub">Imports (${mod.internal_imports.length} internal, ${mod.external_imports.length} external)</div>
+        <div class="pill-row">${mod.internal_imports.map(i => `<span class="pill">${esc(i)}</span>`).join("") || '<span class="sub">None</span>'}</div>
+      </div>
+      <div>
+        <div class="sub">Imported By (${dependents.length})</div>
+        <div class="pill-row">${dependents.map(d => `<span class="pill">${esc(d)}</span>`).join("") || '<span class="sub">None</span>'}</div>
+      </div>
+      <div>
+        <div class="sub">Functions (${mod.functions.length})</div>
+        <div class="list" style="max-height:200px;margin-top:6px">${fnItems || '<span class="sub">No functions</span>'}</div>
+      </div>
+    </div>`;
+}
+
+function renderTables() {
+  const query = filterText.trim().toLowerCase();
+  const filtered = REPORT.modules.filter(m =>
+    !query || m.module_name.toLowerCase().includes(query) || m.relative_path.toLowerCase().includes(query)
+  );
+  filtered.sort((a, b) => {
+    const va = a[sortKey];
+    const vb = b[sortKey];
+    if (typeof va === "string") return sortAsc ? va.localeCompare(vb) : vb.localeCompare(va);
+    return sortAsc ? va - vb : vb - va;
+  });
+
+  const tbody = document.querySelector("#modules-table tbody");
+  tbody.innerHTML = filtered.map(m => `
+    <tr data-mod="${esc(m.module_name)}" style="cursor:pointer">
+      <td class="mono">${esc(m.module_name)}</td>
+      <td>${m.sloc}</td>
+      <td>${m.function_count}</td>
+      <td><span class="badge ${badgeClass(m.max_complexity, 8, 15)}">${m.max_complexity}</span></td>
+      <td>${m.avg_complexity}</td>
+      <td>${m.afferent_coupling}</td>
+      <td>${m.efferent_coupling}</td>
+      <td>${m.instability}</td>
+      <td>${m.docstring_coverage}%</td>
+    </tr>
+  `).join("");
+
+  tbody.querySelectorAll("tr").forEach(tr => {
+    tr.addEventListener("click", () => {
+      renderInspector(tr.dataset.mod);
+      drawGraph();
+    });
+  });
+
+  const hbody = document.querySelector("#hotspots-table tbody");
+  const filteredHotspots = REPORT.top_complex_functions.filter(fn =>
+    !query ||
+    fn.qualified_name.toLowerCase().includes(query) ||
+    fn.relative_path.toLowerCase().includes(query)
+  );
+  hbody.innerHTML = filteredHotspots.map(fn => `
+    <tr>
+      <td class="mono">${esc(fn.qualified_name)}</td>
+      <td class="mono sub">${esc(fn.relative_path)}:${fn.lineno}</td>
+      <td><span class="badge ${badgeClass(fn.cyclomatic_complexity, 8, 15)}">${fn.cyclomatic_complexity}</span></td>
+      <td>${fn.max_nesting}</td>
+      <td>${fn.sloc}</td>
+      <td>${fn.has_docstring ? "Yes" : "No"}</td>
+    </tr>
+  `).join("");
+}
+
+function renderSignals() {
+  const cList = document.getElementById("cycles-list");
+  document.getElementById("cycles-sub").textContent = `${REPORT.cycles.length} cycle group(s)`;
+  if (!REPORT.cycles.length) {
+    cList.innerHTML = `<div class="item"><span class="badge badge-ok">Clean DAG</span> No circular imports detected across internal modules.</div>`;
+  } else {
+    cList.innerHTML = REPORT.cycles.map((c, idx) =>
+      `<div class="item">
+        <div><span class="badge badge-bad">Cycle ${idx + 1}</span> (${c.modules.length} modules)</div>
+        <div class="mono" style="margin-top:6px;font-size:12px">${c.example_path.map(esc).join(" &rarr; ")}</div>
+      </div>`
+    ).join("");
+  }
+
+  const extras = [];
+  for (const sym of REPORT.unused_symbols.slice(0, 20)) {
+    extras.push(`<div class="item"><span class="badge badge-warn">Unused ${esc(sym.kind)}</span> <span class="mono">${esc(sym.relative_path)}:${sym.lineno}</span> &rarr; <b>${esc(sym.symbol_name)}</b></div>`);
+  }
+  if (!REPORT.unused_symbols.length) {
+    extras.push(`<div class="item"><span class="badge badge-ok">No dead symbols</span> No unreferenced top-level functions or classes detected.</div>`);
+  }
+  if (REPORT.external_dependencies.length) {
+    const pills = REPORT.external_dependencies.map(d => `<span class="pill">${esc(d.package)} (${d.dependents})</span>`).join("");
+    extras.push(`<div class="item"><div class="sub" style="margin-bottom:6px">External Imports</div><div class="pill-row">${pills}</div></div>`);
+  }
+  document.getElementById("extras-list").innerHTML = extras.join("");
+}
+
+// Interactive force-directed dependency graph renderer.
+let nodes = [];
+let edges = [];
+let cyclePairs = new Set();
+let cycleNodeSet = new Set();
+let cam = { x: 0, y: 0, scale: 1 };
+let draggingNode = null;
+let panning = false;
+let lastMouse = { x: 0, y: 0 };
+
+function buildGraphModel() {
+  cyclePairs = new Set();
+  cycleNodeSet = new Set();
+  for (const c of REPORT.cycles) {
+    const s = new Set(c.modules);
+    c.modules.forEach(m => cycleNodeSet.add(m));
+    for (const m of c.modules) {
+      const mod = REPORT.modules.find(x => x.module_name === m);
+      if (!mod) continue;
+      for (const dst of mod.internal_imports) {
+        if (s.has(dst)) cyclePairs.add(`${m}=>${dst}`);
+      }
+    }
+  }
+
+  const count = Math.max(1, REPORT.modules.length);
+  nodes = REPORT.modules.map((m, i) => {
+    const angle = (i / count) * Math.PI * 2;
+    const radius = 140 + (i % 3) * 45;
+    return {
+      id: m.module_name,
+      shortName: m.module_name.split(".").pop(),
+      x: Math.cos(angle) * radius,
+      y: Math.sin(angle) * radius,
+      vx: 0, vy: 0,
+      maxCC: m.max_complexity,
+      sloc: m.sloc,
+      r: Math.max(11, Math.min(24, 10 + Math.sqrt(m.sloc) * 0.45))
+    };
+  });
+  const byId = new Map(nodes.map(n => [n.id, n]));
+  edges = [];
+  for (const m of REPORT.modules) {
+    for (const dst of m.internal_imports) {
+      if (byId.has(dst)) {
+        edges.push({ src: byId.get(m.module_name), dst: byId.get(dst), cyclic: cyclePairs.has(`${m.module_name}=>${dst}`) });
+      }
+    }
+  }
+  document.getElementById("graph-stats").textContent = `${nodes.length} nodes · ${edges.length} edges`;
+  for (let step = 0; step < 120; step++) simulateStep();
+}
+
+function simulateStep() {
+  const kRepel = 3800;
+  for (let i = 0; i < nodes.length; i++) {
+    for (let j = i + 1; j < nodes.length; j++) {
+      const dx = nodes[j].x - nodes[i].x || 0.1;
+      const dy = nodes[j].y - nodes[i].y || 0.1;
+      const dist2 = dx * dx + dy * dy + 25;
+      const f = kRepel / dist2;
+      const dist = Math.sqrt(dist2);
+      const fx = (dx / dist) * f;
+      const fy = (dy / dist) * f;
+      nodes[i].vx -= fx; nodes[i].vy -= fy;
+      nodes[j].vx += fx; nodes[j].vy += fy;
+    }
+  }
+  for (const e of edges) {
+    const dx = e.dst.x - e.src.x;
+    const dy = e.dst.y - e.src.y;
+    const dist = Math.sqrt(dx * dx + dy * dy) || 1;
+    const f = (dist - 120) * 0.03;
+    const fx = (dx / dist) * f;
+    const fy = (dy / dist) * f;
+    e.src.vx += fx; e.src.vy += fy;
+    e.dst.vx -= fx; e.dst.vy -= fy;
+  }
+  for (const n of nodes) {
+    if (n === draggingNode) continue;
+    n.vx = (n.vx - n.x * 0.008) * 0.82;
+    n.vy = (n.vy - n.y * 0.008) * 0.82;
+    n.x += n.vx;
+    n.y += n.vy;
+  }
+}
+
+function drawGraph() {
+  const canvas = document.getElementById("graph-canvas");
+  const rect = canvas.getBoundingClientRect();
+  const dpr = window.devicePixelRatio || 1;
+  if (canvas.width !== Math.floor(rect.width * dpr) || canvas.height !== Math.floor(rect.height * dpr)) {
+    canvas.width = Math.floor(rect.width * dpr);
+    canvas.height = Math.floor(rect.height * dpr);
+  }
+  const ctx = canvas.getContext("2d");
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, rect.width, rect.height);
+  ctx.save();
+  ctx.translate(rect.width / 2 + cam.x, rect.height / 2 + cam.y);
+  ctx.scale(cam.scale, cam.scale);
+
+  const q = filterText.trim().toLowerCase();
+  for (const e of edges) {
+    const hi = selectedModule && (e.src.id === selectedModule || e.dst.id === selectedModule);
+    ctx.strokeStyle = e.cyclic ? "#fb7185" : hi ? "#60a5fa" : "rgba(147, 163, 200, 0.28)";
+    ctx.lineWidth = e.cyclic || hi ? 2 : 1.1;
+    ctx.beginPath();
+    ctx.moveTo(e.src.x, e.src.y);
+    ctx.lineTo(e.dst.x, e.dst.y);
+    ctx.stroke();
+
+    const angle = Math.atan2(e.dst.y - e.src.y, e.dst.x - e.src.x);
+    const ax = e.dst.x - Math.cos(angle) * (e.dst.r + 4);
+    const ay = e.dst.y - Math.sin(angle) * (e.dst.r + 4);
+    ctx.fillStyle = ctx.strokeStyle;
+    ctx.beginPath();
+    ctx.moveTo(ax, ay);
+    ctx.lineTo(ax - Math.cos(angle - 0.35) * 7, ay - Math.sin(angle - 0.35) * 7);
+    ctx.lineTo(ax - Math.cos(angle + 0.35) * 7, ay - Math.sin(angle + 0.35) * 7);
+    ctx.closePath();
+    ctx.fill();
+  }
+
+  for (const n of nodes) {
+    const dim = q && !n.id.toLowerCase().includes(q);
+    ctx.globalAlpha = dim ? 0.22 : 1;
+    const fill = cycleNodeSet.has(n.id) ? "#fb7185" : n.maxCC > 10 ? "#fbbf24" : "#5eead4";
+    ctx.beginPath();
+    ctx.arc(n.x, n.y, n.r, 0, Math.PI * 2);
+    ctx.fillStyle = fill;
+    ctx.fill();
+    if (n.id === selectedModule) {
+      ctx.lineWidth = 3;
+      ctx.strokeStyle = "#ffffff";
+      ctx.stroke();
+    }
+    ctx.font = "11px ui-monospace, monospace";
+    ctx.fillStyle = "#e6ecff";
+    ctx.textAlign = "center";
+    ctx.fillText(n.shortName, n.x, n.y + n.r + 13);
+  }
+  ctx.restore();
+}
+
+function setupCanvasEvents() {
+  const canvas = document.getElementById("graph-canvas");
+  const toWorld = (clientX, clientY) => {
+    const r = canvas.getBoundingClientRect();
+    return {
+      x: (clientX - r.left - r.width / 2 - cam.x) / cam.scale,
+      y: (clientY - r.top - r.height / 2 - cam.y) / cam.scale
+    };
+  };
+  canvas.addEventListener("mousedown", ev => {
+    const w = toWorld(ev.clientX, ev.clientY);
+    lastMouse = { x: ev.clientX, y: ev.clientY };
+    const hit = nodes.find(n => Math.hypot(n.x - w.x, n.y - w.y) <= n.r + 4);
+    if (hit) {
+      draggingNode = hit;
+      renderInspector(hit.id);
+      drawGraph();
+    } else {
+      panning = true;
+    }
+  });
+  window.addEventListener("mousemove", ev => {
+    if (draggingNode) {
+      const w = toWorld(ev.clientX, ev.clientY);
+      draggingNode.x = w.x;
+      draggingNode.y = w.y;
+      drawGraph();
+    } else if (panning) {
+      cam.x += ev.clientX - lastMouse.x;
+      cam.y += ev.clientY - lastMouse.y;
+      lastMouse = { x: ev.clientX, y: ev.clientY };
+      drawGraph();
+    }
+  });
+  window.addEventListener("mouseup", () => { draggingNode = null; panning = false; });
+  canvas.addEventListener("wheel", ev => {
+    ev.preventDefault();
+    const factor = ev.deltaY < 0 ? 1.12 : 0.89;
+    cam.scale = Math.max(0.25, Math.min(3.2, cam.scale * factor));
+    drawGraph();
+  }, { passive: false });
+  document.getElementById("zoom-in").onclick = () => { cam.scale = Math.min(3.2, cam.scale * 1.2); drawGraph(); };
+  document.getElementById("zoom-out").onclick = () => { cam.scale = Math.max(0.25, cam.scale * 0.84); drawGraph(); };
+  document.getElementById("zoom-reset").onclick = () => { cam = { x: 0, y: 0, scale: 1 }; drawGraph(); };
+}
+
+function hydrate() {
+  document.getElementById("project-title").textContent = `CodeAtlas — ${REPORT.project_name}`;
+  document.getElementById("project-root").textContent = REPORT.root_path;
+  renderKPIs();
+  renderTables();
+  renderSignals();
+  buildGraphModel();
+  drawGraph();
+  if (selectedModule) renderInspector(selectedModule);
+}
+
+document.getElementById("search-box").addEventListener("input", ev => {
+  filterText = ev.target.value;
+  renderTables();
+  drawGraph();
+});
+
+document.querySelectorAll("#modules-table th[data-key]").forEach(th => {
+  th.addEventListener("click", () => {
+    const key = th.dataset.key;
+    if (sortKey === key) sortAsc = !sortAsc;
+    else { sortKey = key; sortAsc = key === "module_name"; }
+    renderTables();
+  });
+});
+
+if (LIVE_MODE) {
+  const btn = document.getElementById("reanalyze-btn");
+  if (btn) {
+    btn.addEventListener("click", async () => {
+      btn.disabled = true;
+      btn.textContent = "Analyzing...";
+      try {
+        const res = await fetch("/api/report");
+        REPORT = await res.json();
+        hydrate();
+      } finally {
+        btn.disabled = false;
+        btn.textContent = "Re-analyze";
+      }
+    });
+  }
+}
+
+window.addEventListener("resize", drawGraph);
+setupCanvasEvents();
+hydrate();
+</script>
+</body>
+</html>
+"""
+
+
+def render_html_report(report: ProjectReport, *, live_mode: bool = False) -> str:
+    """Render a self-contained interactive HTML report for `report`."""
+    safe_json = json.dumps(report.to_dict()).replace("</", "<\\/")
+    reanalyze_btn = (
+        '<button class="primary" id="reanalyze-btn">Re-analyze</button>'
+        if live_mode
+        else ""
+    )
+    rendered = _HTML_TEMPLATE.replace("__PROJECT_TITLE__", html.escape(report.project_name))
+    rendered = rendered.replace("__REANALYZE_BTN__", reanalyze_btn)
+    rendered = rendered.replace("__REPORT_JSON__", safe_json)
+    rendered = rendered.replace("__LIVE_MODE__", "true" if live_mode else "false")
+    return rendered
+
 

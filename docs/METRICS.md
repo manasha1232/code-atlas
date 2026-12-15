@@ -40,3 +40,7 @@ The project health score starts at `100` and deducts points for:
 - High project average complexity (`> 5.0`) and peak complexity (`> 15`)
 - Missing docstring coverage across modules, classes, and functions
 - High ratios of unreferenced top-level symbol candidates
+
+## Maintainability & Class Cohesion
+
+CodeAtlas also tracks per-module **Maintainability Index** (`0–100`, derived from token Halstead volume, SLOC, and cyclomatic complexity) and **LCOM4 class cohesion** (`1 / connected_components`). See [COHESION.md](COHESION.md) for exact formulas.

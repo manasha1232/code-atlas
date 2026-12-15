@@ -14,3 +14,6 @@ venv/
 htmlcov/
 *.html
 report.json
+.codeatlas_cache.json
+*.sarif
+*.svg

@@ -62,3 +62,78 @@ def _deserialize_metrics(entry: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+@dataclass(slots=True)
+class AnalysisCache:
+    """JSON-backed per-file metrics cache for incremental project analysis."""
+
+    cache_path: Path
+    entries: dict[str, dict[str, Any]] = field(default_factory=dict)
+    hits: int = 0
+    misses: int = 0
+
+    @classmethod
+    def load(cls, cache_path: Path) -> "AnalysisCache":
+        """Load an existing cache file or initialize an empty cache on miss/corruption."""
+        if not cache_path.is_file():
+            return cls(cache_path=cache_path)
+        try:
+            raw = json.loads(cache_path.read_text(encoding="utf-8"))
+            if not isinstance(raw, dict) or raw.get("version") != CACHE_VERSION:
+                return cls(cache_path=cache_path)
+            entries = raw.get("entries", {})
+            if not isinstance(entries, dict):
+                return cls(cache_path=cache_path)
+            return cls(cache_path=cache_path, entries=dict(entries))
+        except (OSError, ValueError, TypeError):
+            return cls(cache_path=cache_path)
+
+    def lookup(
+        self,
+        rel_posix: str,
+        *,
+        mtime_ns: int,
+        size: int,
+        source: str,
+    ) -> dict[str, Any] | None:
+        """Return cached metrics when file metadata and SHA256 match."""
+        entry = self.entries.get(rel_posix)
+        if not isinstance(entry, dict):
+            self.misses += 1
+            return None
+        if entry.get("mtime_ns") == mtime_ns and entry.get("size") == size:
+            if entry.get("sha256") == _hash_text(source):
+                try:
+                    restored = _deserialize_metrics(entry)
+                    self.hits += 1
+                    return restored
+                except (KeyError, TypeError, ValueError):
+                    pass
+        self.misses += 1
+        return None
+
+    def store(
+        self,
+        rel_posix: str,
+        *,
+        mtime_ns: int,
+        size: int,
+        source: str,
+        metrics: dict[str, Any],
+        maintainability_index: float,
+        classes: list[ClassMetric],
+    ) -> None:
+        """Record computed module metrics in the cache map."""
+        self.entries[rel_posix] = _serialize_cached_entry(
+            mtime_ns=mtime_ns,
+            size=size,
+            sha256=_hash_text(source),
+            metrics=metrics,
+            maintainability_index=maintainability_index,
+            classes=classes,
+        )
+
+    def save(self) -> None:
+        """Persist cache entries cleanly to disk."""
+        self.cache_path.parent.mkdir(parents=True, exist_ok=True)
+        payload = {"version": CACHE_VERSION, "entries": self.entries}
+        self.cache_path.write_text(json.dumps(payload, indent=2), encoding="utf-8")

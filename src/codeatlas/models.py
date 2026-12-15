@@ -231,6 +231,16 @@ class ProjectReport:
         )
 
     @property
+    def avg_maintainability(self) -> float:
+        """Return mean Maintainability Index across all analyzed modules."""
+        if not self.modules:
+            return 100.0
+        return round(
+            sum(mod.maintainability_index for mod in self.modules) / len(self.modules),
+            1,
+        )
+
+    @property
     def docstring_coverage(self) -> float:
         """Return overall docstring coverage percentage across modules, classes, and functions."""
         documented = sum(mod.documented_symbols for mod in self.modules)
@@ -301,6 +311,7 @@ class ProjectReport:
                 "max_complexity": self.max_complexity,
                 "max_nesting": self.max_nesting,
                 "max_function_sloc": self.max_function_sloc,
+                "avg_maintainability": self.avg_maintainability,
                 "cycle_count": len(self.cycles),
                 "unused_symbol_count": len(self.unused_symbols),
                 "docstring_coverage": self.docstring_coverage,

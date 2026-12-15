@@ -1,0 +1,114 @@
+"""Dependency graph analysis: Tarjan SCC cycles, coupling metrics, and dead symbols."""
+
+from __future__ import annotations
+
+import ast
+from collections import deque
+
+from codeatlas.models import CycleReport, ModuleReport, UnusedSymbol
+
+
+def _shortest_cycle_in_scc(scc_nodes: list[str], adjacency: dict[str, set[str]]) -> list[str]:
+    """Find a concrete shortest cycle path within a strongly connected component."""
+    scc_set = set(scc_nodes)
+    start = scc_nodes[0]
+    if start in adjacency.get(start, ()):
+        return [start, start]
+
+    queue: deque[list[str]] = deque([[start]])
+    visited: set[str] = set()
+    while queue:
+        path = queue.popleft()
+        current = path[-1]
+        for neighbor in sorted(adjacency.get(current, ())):
+            if neighbor not in scc_set:
+                continue
+            if neighbor == start:
+                return [*path, start]
+            if neighbor not in visited:
+                visited.add(neighbor)
+                queue.append([*path, neighbor])
+    return [*scc_nodes, start]
+
+
+class _TarjanSolver:
+    """Iterative Tarjan strongly connected components solver."""
+
+    def __init__(self, adjacency: dict[str, set[str]]) -> None:
+        """Initialize solver state for a directed module graph."""
+        self.adjacency = adjacency
+        self.index_counter = 0
+        self.indices: dict[str, int] = {}
+        self.lowlink: dict[str, int] = {}
+        self.on_stack: set[str] = set()
+        self.stack: list[str] = []
+        self.cycles: list[CycleReport] = []
+
+    def solve(self) -> list[CycleReport]:
+        """Return sorted cyclic strongly connected components."""
+        nodes = sorted(
+            set(self.adjacency.keys())
+            | {dst for dsts in self.adjacency.values() for dst in dsts}
+        )
+        for root in nodes:
+            if root not in self.indices:
+                self._visit_component(root)
+        self.cycles.sort(key=lambda c: c.modules)
+        return self.cycles
+
+    def _push_node(self, node: str, call_stack: list[tuple[str, list[str], int]]) -> None:
+        """Register a newly discovered node on both Tarjan and DFS stacks."""
+        self.indices[node] = self.lowlink[node] = self.index_counter
+        self.index_counter += 1
+        self.stack.append(node)
+        self.on_stack.add(node)
+        call_stack.append((node, sorted(self.adjacency.get(node, ())), 0))
+
+    def _pop_scc(self, root_node: str) -> list[str]:
+        """Pop one strongly connected component up to `root_node`."""
+        scc: list[str] = []
+        while True:
+            member = self.stack.pop()
+            self.on_stack.remove(member)
+            scc.append(member)
+            if member == root_node:
+                return scc
+
+    def _visit_component(self, root: str) -> None:
+        """Traverse a reachable subgraph iteratively and record cyclic SCCs."""
+        call_stack: list[tuple[str, list[str], int]] = []
+        self._push_node(root, call_stack)
+
+        while call_stack:
+            node, neighbors, idx = call_stack[-1]
+            if idx < len(neighbors):
+                neighbor = neighbors[idx]
+                call_stack[-1] = (node, neighbors, idx + 1)
+                if neighbor not in self.indices:
+                    self._push_node(neighbor, call_stack)
+                elif neighbor in self.on_stack:
+                    self.lowlink[node] = min(self.lowlink[node], self.indices[neighbor])
+                continue
+
+            call_stack.pop()
+            if call_stack:
+                parent = call_stack[-1][0]
+                self.lowlink[parent] = min(self.lowlink[parent], self.lowlink[node])
+            if self.lowlink[node] == self.indices[node]:
+                scc = self._pop_scc(node)
+                is_self_loop = len(scc) == 1 and scc[0] in self.adjacency.get(scc[0], ())
+                if len(scc) > 1 or is_self_loop:
+                    ordered = sorted(scc)
+                    self.cycles.append(
+                        CycleReport(
+                            modules=ordered,
+                            example_path=_shortest_cycle_in_scc(ordered, self.adjacency),
+                        )
+                    )
+
+
+def find_cycles(adjacency: dict[str, set[str]]) -> list[CycleReport]:
+    """Detect circular dependencies via iterative Tarjan's Strongly Connected Components."""
+    return _TarjanSolver(adjacency).solve()
+
+

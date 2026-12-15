@@ -112,3 +112,26 @@ def find_cycles(adjacency: dict[str, set[str]]) -> list[CycleReport]:
     return _TarjanSolver(adjacency).solve()
 
 
+def compute_coupling_metrics(
+    modules: list[ModuleReport],
+    adjacency: dict[str, set[str]],
+) -> None:
+    """Populate afferent coupling (Ca), efferent coupling (Ce), and instability (I)."""
+    afferent: dict[str, int] = {mod.module_name: 0 for mod in modules}
+    efferent: dict[str, int] = {mod.module_name: 0 for mod in modules}
+
+    for src, targets in adjacency.items():
+        filtered = {dst for dst in targets if dst != src and dst in afferent}
+        if src in efferent:
+            efferent[src] = len(filtered)
+        for dst in filtered:
+            afferent[dst] += 1
+
+    for mod in modules:
+        ca = afferent[mod.module_name]
+        ce = efferent[mod.module_name]
+        mod.afferent_coupling = ca
+        mod.efferent_coupling = ce
+        mod.instability = round(ce / (ca + ce), 3) if (ca + ce) > 0 else 0.0
+
+

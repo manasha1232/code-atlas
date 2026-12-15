@@ -36,6 +36,7 @@ def evaluate_gates(
     max_nesting: int | None = None,
     max_function_sloc: int | None = None,
     min_doc_coverage: float | None = None,
+    min_maintainability: float | None = None,
 ) -> list[str]:
     """Check quality gates and return human-readable violation messages."""
     violations: list[str] = []
@@ -58,6 +59,10 @@ def evaluate_gates(
     if min_doc_coverage is not None and report.docstring_coverage < min_doc_coverage:
         violations.append(
             f"Docstring coverage is {report.docstring_coverage:.1f}%, below minimum {min_doc_coverage:.1f}%."
+        )
+    if min_maintainability is not None and report.avg_maintainability < min_maintainability:
+        violations.append(
+            f"Avg maintainability index is {report.avg_maintainability:.1f}, below minimum {min_maintainability:.1f}."
         )
     return violations
 

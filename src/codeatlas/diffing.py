@@ -36,6 +36,7 @@ class DiffReport:
     avg_complexity_delta: float
     max_complexity_delta: int
     doc_coverage_delta: float
+    maintainability_delta: float
     cycle_delta: int
     added_cycles: list[list[str]] = field(default_factory=list)
     resolved_cycles: list[list[str]] = field(default_factory=list)
@@ -62,6 +63,7 @@ class DiffReport:
             "avg_complexity_delta": self.avg_complexity_delta,
             "max_complexity_delta": self.max_complexity_delta,
             "doc_coverage_delta": self.doc_coverage_delta,
+            "maintainability_delta": self.maintainability_delta,
             "cycle_delta": self.cycle_delta,
             "has_regressions": self.has_regressions,
             "added_cycles": self.added_cycles,
@@ -136,6 +138,9 @@ def compare_reports(
     added_cycles = [curr_cycles[k] for k in sorted(set(curr_cycles) - set(base_cycles))]
     resolved_cycles = [base_cycles[k] for k in sorted(set(base_cycles) - set(curr_cycles))]
 
+    base_mi = float(base_sum.get("avg_maintainability", 100.0))
+    curr_mi = float(curr_sum.get("avg_maintainability", 100.0))
+
     return DiffReport(
         project_name=current.project_name,
         health_delta=curr_sum["health_score"] - base_sum["health_score"],
@@ -145,6 +150,7 @@ def compare_reports(
         doc_coverage_delta=round(
             curr_sum["docstring_coverage"] - base_sum["docstring_coverage"], 1
         ),
+        maintainability_delta=round(curr_mi - base_mi, 1),
         cycle_delta=curr_sum["cycle_count"] - base_sum["cycle_count"],
         added_cycles=added_cycles,
         resolved_cycles=resolved_cycles,
@@ -168,6 +174,7 @@ def format_diff_terminal(diff: DiffReport) -> str:
         f"SLOC Delta:            {_signed(diff.sloc_delta)}",
         f"Avg Complexity Delta:  {_signed(diff.avg_complexity_delta)}",
         f"Max Complexity Delta:  {_signed(diff.max_complexity_delta)}",
+        f"Maintainability Delta: {_signed(diff.maintainability_delta)}",
         f"Doc Coverage Delta:    {_signed(diff.doc_coverage_delta)}%",
         f"Cycle Count Delta:     {_signed(diff.cycle_delta)}",
         f"Regressions Detected:  {'Yes' if diff.has_regressions else 'No'}",

@@ -121,3 +121,47 @@ def _collect_sarif_results(
     return results
 
 
+def build_sarif_dict(
+    report: ProjectReport,
+    *,
+    complexity_threshold: int = 10,
+    nesting_threshold: int = 4,
+) -> dict[str, Any]:
+    """Build a SARIF 2.1.0 compliant dictionary for `report`."""
+    return {
+        "$schema": SARIF_SCHEMA,
+        "version": "2.1.0",
+        "runs": [
+            {
+                "tool": {
+                    "driver": {
+                        "name": "CodeAtlas",
+                        "version": __version__,
+                        "informationUri": "https://github.com/manasha1232/code-atlas",
+                        "rules": _SARIF_RULES,
+                    }
+                },
+                "results": _collect_sarif_results(
+                    report,
+                    complexity_threshold=complexity_threshold,
+                    nesting_threshold=nesting_threshold,
+                ),
+            }
+        ],
+    }
+
+
+def format_sarif_report(
+    report: ProjectReport,
+    *,
+    complexity_threshold: int = 10,
+    nesting_threshold: int = 4,
+    indent: int = 2,
+) -> str:
+    """Serialize `report` as a formatted SARIF 2.1.0 JSON string."""
+    payload = build_sarif_dict(
+        report,
+        complexity_threshold=complexity_threshold,
+        nesting_threshold=nesting_threshold,
+    )
+    return json.dumps(payload, indent=indent)

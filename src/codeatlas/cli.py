@@ -8,8 +8,9 @@ import sys
 from pathlib import Path
 from typing import Sequence
 
-from codeatlas import __version__
+from codeatlas._version import __version__
 from codeatlas.analyzer import analyze_project
+from codeatlas.badges import render_project_badge
 from codeatlas.config import CodeAtlasConfig, load_config
 from codeatlas.diffing import compare_reports, format_diff_terminal, load_baseline_dict
 from codeatlas.exporters import (
@@ -23,7 +24,20 @@ from codeatlas.reporters import (
     format_json_report,
     format_terminal_report,
 )
+from codeatlas.sarif import format_sarif_report
 from codeatlas.web_ui import render_html_report, serve_report
+
+_STARTER_TOML = """# CodeAtlas project configuration
+exclude = ["build/*", "dist/*", ".venv/*"]
+include_type_checking = false
+use_cache = false
+fail_on_cycles = true
+max_complexity = 15
+max_nesting = 5
+min_doc_coverage = 90.0
+min_maintainability = 20.0
+top = 10
+"""
 
 
 def _add_shared_analysis_flags(cmd: argparse.ArgumentParser) -> None:
@@ -37,6 +51,33 @@ def _add_shared_analysis_flags(cmd: argparse.ArgumentParser) -> None:
         default=None,
         help="Include `if TYPE_CHECKING:` imports in dependency graph",
     )
+    cmd.add_argument(
+        "--cache",
+        action="store_true",
+        default=None,
+        help="Enable incremental file-hash analysis cache (.codeatlas_cache.json)",
+    )
+
+
+def _add_analyze_subparser(subparsers: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
+    """Register the `analyze` subcommand."""
+    cmd = subparsers.add_parser("analyze", help="Analyze a Python codebase and export reports.")
+    _add_shared_analysis_flags(cmd)
+    cmd.add_argument("--json", nargs="?", const="-", metavar="FILE", help="Write JSON report")
+    cmd.add_argument("--html", metavar="FILE", help="Write interactive HTML dashboard to FILE")
+    cmd.add_argument("--markdown", metavar="FILE", help="Write Markdown report to FILE")
+    cmd.add_argument("--mermaid", metavar="FILE", help="Write Mermaid flowchart to FILE")
+    cmd.add_argument("--csv", metavar="FILE", help="Write CSV module table to FILE")
+    cmd.add_argument("--sarif", metavar="FILE", help="Write OASIS SARIF 2.1.0 JSON to FILE")
+    cmd.add_argument("--badge", metavar="FILE", help="Write SVG health badge to FILE")
+    cmd.add_argument("--top", type=int, default=None, help="Number of hotspots to show")
+    cmd.add_argument("--no-color", action="store_true", help="Disable ANSI colors")
+    cmd.add_argument("--fail-on-cycles", action="store_true", default=None, help="Exit 1 if cycles exist")
+    cmd.add_argument("--max-complexity", type=int, default=None, help="Fail if max complexity exceeds N")
+    cmd.add_argument("--max-nesting", type=int, default=None, help="Fail if max nesting exceeds N")
+    cmd.add_argument("--max-fn-sloc", type=int, default=None, help="Fail if max function SLOC exceeds N")
+    cmd.add_argument("--min-doc-coverage", type=float, default=None, help="Fail if docstring % < PCT")
+    cmd.add_argument("--min-mi", type=float, default=None, help="Fail if avg Maintainability Index < MI")
 
 
 def _build_parser() -> argparse.ArgumentParser:
@@ -48,41 +89,14 @@ def _build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
     subparsers = parser.add_subparsers(dest="command", required=True)
 
-    analyze_cmd = subparsers.add_parser(
-        "analyze",
-        help="Analyze a Python codebase and print or export reports.",
-    )
-    _add_shared_analysis_flags(analyze_cmd)
-    analyze_cmd.add_argument("--json", nargs="?", const="-", metavar="FILE", help="Write JSON report")
-    analyze_cmd.add_argument("--html", metavar="FILE", help="Write interactive HTML dashboard to FILE")
-    analyze_cmd.add_argument("--markdown", metavar="FILE", help="Write Markdown report to FILE")
-    analyze_cmd.add_argument("--mermaid", metavar="FILE", help="Write Mermaid flowchart to FILE")
-    analyze_cmd.add_argument("--csv", metavar="FILE", help="Write CSV module table to FILE")
-    analyze_cmd.add_argument("--top", type=int, default=None, help="Number of hotspots to show")
-    analyze_cmd.add_argument("--no-color", action="store_true", help="Disable ANSI colors in terminal output")
-    analyze_cmd.add_argument("--fail-on-cycles", action="store_true", default=None, help="Exit 1 if cycles exist")
-    analyze_cmd.add_argument("--max-complexity", type=int, default=None, help="Fail if max complexity exceeds N")
-    analyze_cmd.add_argument("--max-nesting", type=int, default=None, help="Fail if max nesting exceeds N")
-    analyze_cmd.add_argument("--max-fn-sloc", type=int, default=None, help="Fail if max function SLOC exceeds N")
-    analyze_cmd.add_argument(
-        "--min-doc-coverage",
-        type=float,
-        default=None,
-        help="Fail if docstring coverage falls below PCT",
-    )
+    _add_analyze_subparser(subparsers)
 
-    serve_cmd = subparsers.add_parser(
-        "serve",
-        help="Launch interactive local CodeAtlas dashboard server.",
-    )
+    serve_cmd = subparsers.add_parser("serve", help="Launch interactive local CodeAtlas server.")
     _add_shared_analysis_flags(serve_cmd)
     serve_cmd.add_argument("--port", type=int, default=8765, help="Local HTTP port (default: 8765)")
     serve_cmd.add_argument("--no-open", action="store_true", help="Do not auto-open web browser")
 
-    diff_cmd = subparsers.add_parser(
-        "diff",
-        help="Compare current analysis against a saved baseline JSON report.",
-    )
+    diff_cmd = subparsers.add_parser("diff", help="Compare current analysis against baseline JSON.")
     diff_cmd.add_argument("baseline", help="Path to baseline JSON report")
     _add_shared_analysis_flags(diff_cmd)
     diff_cmd.add_argument("--json", action="store_true", help="Print diff output as JSON")
@@ -112,6 +126,7 @@ def _merge_config(args: argparse.Namespace) -> CodeAtlasConfig:
             if args.include_type_checking is not None
             else cfg.include_type_checking
         ),
+        use_cache=args.cache if args.cache is not None else cfg.use_cache,
         fail_on_cycles=(
             args.fail_on_cycles if getattr(args, "fail_on_cycles", None) is not None else cfg.fail_on_cycles
         ),
@@ -129,12 +144,15 @@ def _merge_config(args: argparse.Namespace) -> CodeAtlasConfig:
             if getattr(args, "min_doc_coverage", None) is not None
             else cfg.min_doc_coverage
         ),
+        min_maintainability=(
+            args.min_mi if getattr(args, "min_mi", None) is not None else cfg.min_maintainability
+        ),
         top=args.top if getattr(args, "top", None) is not None else cfg.top,
     )
 
 
 def _export_files(report: ProjectReport, args: argparse.Namespace, top_n: int) -> None:
-    """Write any requested HTML, Markdown, Mermaid, CSV, or file JSON artifacts."""
+    """Write any requested HTML, Markdown, Mermaid, CSV, SARIF, SVG badge, or JSON files."""
     if args.html:
         _write_text_file(args.html, render_html_report(report, live_mode=False))
     if args.markdown:
@@ -143,6 +161,10 @@ def _export_files(report: ProjectReport, args: argparse.Namespace, top_n: int) -
         _write_text_file(args.mermaid, format_mermaid_graph(report))
     if args.csv:
         _write_text_file(args.csv, format_csv_report(report))
+    if args.sarif:
+        _write_text_file(args.sarif, format_sarif_report(report))
+    if args.badge:
+        _write_text_file(args.badge, render_project_badge(report, metric="health"))
     if args.json and args.json != "-":
         _write_text_file(args.json, format_json_report(report))
 
@@ -154,6 +176,7 @@ def _run_analyze(args: argparse.Namespace) -> int:
         args.path,
         exclude=cfg.exclude,
         include_type_checking=cfg.include_type_checking,
+        use_cache=cfg.use_cache,
     )
     _export_files(report, args, cfg.top)
 
@@ -170,6 +193,7 @@ def _run_analyze(args: argparse.Namespace) -> int:
         max_nesting=cfg.max_nesting,
         max_function_sloc=cfg.max_function_sloc,
         min_doc_coverage=cfg.min_doc_coverage,
+        min_maintainability=cfg.min_maintainability,
     )
     for msg in violations:
         print(f"GATE FAILED: {msg}", file=sys.stderr)
@@ -184,15 +208,14 @@ def _run_diff(args: argparse.Namespace) -> int:
         args.path,
         exclude=cfg.exclude,
         include_type_checking=cfg.include_type_checking,
+        use_cache=cfg.use_cache,
     )
     diff = compare_reports(baseline, current)
     if args.json:
         print(json.dumps(diff.to_dict(), indent=2))
     else:
         print(format_diff_terminal(diff))
-    if args.fail_on_regression and diff.has_regressions:
-        return 1
-    return 0
+    return 1 if args.fail_on_regression and diff.has_regressions else 0
 
 
 def main(argv: Sequence[str] | None = None) -> int:

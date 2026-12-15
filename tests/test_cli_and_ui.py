@@ -92,6 +92,24 @@ class CliAndUiTests(unittest.TestCase):
             self.assertEqual(sarif_doc["version"], "2.1.0")
             self.assertIn("<svg", badge_out.read_text(encoding="utf-8"))
 
+    def test_cli_badge_and_init_subcommands(self) -> None:
+        """`badge` and `init` subcommands generate SVG badges and starter config files."""
+        with tempfile.TemporaryDirectory() as tmp:
+            proj = Path(tmp)
+            (proj / "app.py").write_text('"""App."""\ndef ok():\n    """Ok."""\n    return 1\n', encoding="utf-8")
+            badge_svg = proj / "badge.svg"
+
+            buf = io.StringIO()
+            err = io.StringIO()
+            with contextlib.redirect_stdout(buf), contextlib.redirect_stderr(err):
+                self.assertEqual(main(["init", str(proj)]), 0)
+                self.assertTrue((proj / ".codeatlas.toml").is_file())
+                self.assertEqual(main(["init", str(proj)]), 2)
+                self.assertEqual(main(["init", str(proj), "--force"]), 0)
+                self.assertEqual(main(["badge", str(proj), "--metric", "docs", "-o", str(badge_svg)]), 0)
+
+            self.assertIn("100.0%", badge_svg.read_text(encoding="utf-8"))
+
     def test_cli_diff_subcommand(self) -> None:
         """CLI `diff` compares baseline snapshot and flags regressions cleanly."""
         with tempfile.TemporaryDirectory() as tmp:

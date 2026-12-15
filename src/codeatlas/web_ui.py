@@ -657,12 +657,61 @@ function setupCanvasEvents() {
   document.getElementById("zoom-reset").onclick = () => { cam = { x: 0, y: 0, scale: 1 }; drawGraph(); };
 }
 
+function drawHistogram() {
+  const canvas = document.getElementById("cc-hist-canvas");
+  if (!canvas) return;
+  const rect = canvas.getBoundingClientRect();
+  const dpr = window.devicePixelRatio || 1;
+  const w = Math.max(260, rect.width || 320);
+  const h = Math.max(130, rect.height || 150);
+  canvas.width = Math.floor(w * dpr);
+  canvas.height = Math.floor(h * dpr);
+  const ctx = canvas.getContext("2d");
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, w, h);
+
+  const buckets = [
+    { label: "1-3", min: 1, max: 3, color: "#34d399", count: 0 },
+    { label: "4-6", min: 4, max: 6, color: "#5eead4", count: 0 },
+    { label: "7-10", min: 7, max: 10, color: "#60a5fa", count: 0 },
+    { label: "11-15", min: 11, max: 15, color: "#fbbf24", count: 0 },
+    { label: ">15", min: 16, max: 9999, color: "#fb7185", count: 0 }
+  ];
+  for (const mod of REPORT.modules) {
+    for (const fn of mod.functions) {
+      const cc = fn.cyclomatic_complexity;
+      const b = buckets.find(x => cc >= x.min && cc <= x.max);
+      if (b) b.count += 1;
+    }
+  }
+  const peak = Math.max(1, ...buckets.map(b => b.count));
+  const padX = 24;
+  const chartW = w - padX * 2;
+  const barW = Math.min(46, (chartW / buckets.length) * 0.62);
+  const step = chartW / buckets.length;
+  const baseH = h - 32;
+
+  ctx.font = "11px ui-monospace, monospace";
+  ctx.textAlign = "center";
+  buckets.forEach((b, idx) => {
+    const cx = padX + step * idx + step / 2;
+    const bh = Math.max(4, (b.count / peak) * (h - 58));
+    ctx.fillStyle = b.color;
+    ctx.fillRect(cx - barW / 2, baseH - bh, barW, bh);
+    ctx.fillStyle = "#e6ecff";
+    ctx.fillText(String(b.count), cx, baseH - bh - 5);
+    ctx.fillStyle = "#93a3c8";
+    ctx.fillText(b.label, cx, h - 12);
+  });
+}
+
 function hydrate() {
   document.getElementById("project-title").textContent = `CodeAtlas — ${REPORT.project_name}`;
   document.getElementById("project-root").textContent = REPORT.root_path;
   renderKPIs();
   renderTables();
   renderSignals();
+  drawHistogram();
   buildGraphModel();
   drawGraph();
   if (selectedModule) renderInspector(selectedModule);
@@ -711,7 +760,7 @@ if (LIVE_MODE) {
   }
 }
 
-window.addEventListener("resize", drawGraph);
+window.addEventListener("resize", () => { drawGraph(); drawHistogram(); });
 setupCanvasEvents();
 hydrate();
 </script>

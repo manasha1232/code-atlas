@@ -88,6 +88,7 @@ def format_terminal_report(
     lines.append(f"Functions/Methods:    {report.total_functions}")
     lines.append(f"Complexity (Avg/Max): {report.avg_complexity} / {report.max_complexity}")
     lines.append(f"Max Nesting / FnSLOC: {report.max_nesting} / {report.max_function_sloc}")
+    lines.append(f"Avg Maintainability:  {report.avg_maintainability:.1f}/100")
     lines.append(f"Docstring Coverage:   {report.docstring_coverage:.1f}%")
     lines.append(f"Circular Deps:        {len(report.cycles)}")
     lines.append(f"Unused Candidates:    {len(report.unused_symbols)}")

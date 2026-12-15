@@ -116,6 +116,10 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     badge_cmd.add_argument("--output", "-o", default="-", help="Output SVG file path (default: stdout)")
 
+    init_cmd = subparsers.add_parser("init", help="Create a starter `.codeatlas.toml` file.")
+    init_cmd.add_argument("path", nargs="?", default=".", help="Project root directory (default: .)")
+    init_cmd.add_argument("--force", action="store_true", help="Overwrite existing `.codeatlas.toml`")
+
     return parser
 
 
@@ -245,6 +249,17 @@ def _run_badge(args: argparse.Namespace) -> int:
     return 0
 
 
+def _run_init(args: argparse.Namespace) -> int:
+    """Execute the `init` subcommand to create `.codeatlas.toml`."""
+    target = Path(args.path).resolve() / ".codeatlas.toml"
+    if target.exists() and not args.force:
+        print(f"Error: {target} already exists (pass --force to overwrite).", file=sys.stderr)
+        return 2
+    target.write_text(_STARTER_TOML, encoding="utf-8")
+    print(f"Created {target}")
+    return 0
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     """Entry point for the `codeatlas` CLI."""
     parser = _build_parser()
@@ -256,6 +271,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             return _run_diff(args)
         if args.command == "badge":
             return _run_badge(args)
+        if args.command == "init":
+            return _run_init(args)
         if args.command == "serve":
             cfg = _merge_config(args)
             serve_report(

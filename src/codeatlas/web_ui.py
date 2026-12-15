@@ -186,6 +186,7 @@ _HTML_TEMPLATE = """<!DOCTYPE html>
   </div>
   <div class="actions">
     <input type="search" id="search-box" placeholder="Filter modules or functions..." />
+    <button id="copy-mermaid-btn" title="Copy Mermaid dependency graph">Copy Mermaid</button>
     <button id="download-json-btn" title="Download report JSON">Export JSON</button>
     __REANALYZE_BTN__
   </div>
@@ -730,6 +731,28 @@ document.querySelectorAll("#modules-table th[data-key]").forEach(th => {
     else { sortKey = key; sortAsc = key === "module_name"; }
     renderTables();
   });
+});
+
+document.getElementById("copy-mermaid-btn").addEventListener("click", async () => {
+  const btn = document.getElementById("copy-mermaid-btn");
+  const lines = ["flowchart LR"];
+  const idOf = name => "m_" + name.replace(/[^A-Za-z0-9_]/g, "_");
+  for (const m of REPORT.modules) {
+    lines.push(`    ${idOf(m.module_name)}["${m.module_name} (CC:${m.max_complexity})"]`);
+  }
+  for (const m of REPORT.modules) {
+    for (const dst of m.internal_imports) {
+      lines.push(`    ${idOf(m.module_name)} --> ${idOf(dst)}`);
+    }
+  }
+  try {
+    await navigator.clipboard.writeText(lines.join("\n"));
+    btn.textContent = "Copied!";
+    setTimeout(() => { btn.textContent = "Copy Mermaid"; }, 1400);
+  } catch {
+    btn.textContent = "Clipboard N/A";
+    setTimeout(() => { btn.textContent = "Copy Mermaid"; }, 1400);
+  }
 });
 
 document.getElementById("download-json-btn").addEventListener("click", () => {

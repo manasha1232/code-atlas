@@ -33,6 +33,8 @@ def evaluate_gates(
     *,
     fail_on_cycles: bool = False,
     max_complexity: int | None = None,
+    max_nesting: int | None = None,
+    max_function_sloc: int | None = None,
     min_doc_coverage: float | None = None,
 ) -> list[str]:
     """Check quality gates and return human-readable violation messages."""
@@ -44,6 +46,14 @@ def evaluate_gates(
     if max_complexity is not None and report.max_complexity > max_complexity:
         violations.append(
             f"Max cyclomatic complexity is {report.max_complexity}, exceeding limit {max_complexity}."
+        )
+    if max_nesting is not None and report.max_nesting > max_nesting:
+        violations.append(
+            f"Max nesting depth is {report.max_nesting}, exceeding limit {max_nesting}."
+        )
+    if max_function_sloc is not None and report.max_function_sloc > max_function_sloc:
+        violations.append(
+            f"Max function SLOC is {report.max_function_sloc}, exceeding limit {max_function_sloc}."
         )
     if min_doc_coverage is not None and report.docstring_coverage < min_doc_coverage:
         violations.append(
@@ -72,6 +82,7 @@ def format_terminal_report(
     lines.append(f"Lines (LOC / SLOC):   {report.total_loc} / {report.total_sloc}")
     lines.append(f"Functions/Methods:    {report.total_functions}")
     lines.append(f"Complexity (Avg/Max): {report.avg_complexity} / {report.max_complexity}")
+    lines.append(f"Max Nesting / FnSLOC: {report.max_nesting} / {report.max_function_sloc}")
     lines.append(f"Docstring Coverage:   {report.docstring_coverage:.1f}%")
     lines.append(f"Circular Deps:        {len(report.cycles)}")
     lines.append(f"Unused Candidates:    {len(report.unused_symbols)}")

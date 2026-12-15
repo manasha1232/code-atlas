@@ -86,6 +86,14 @@ def main():
         self.assertEqual(unused[0].symbol_name, "dead_helper")
         self.assertEqual(unused[0].module_name, "a")
 
+    def test_star_import_suppresses_false_positive_unused_report(self) -> None:
+        """Star imports disable heuristic dead-symbol flagging to avoid false positives."""
+        parsed = [
+            (_make_module("a", "a.py"), ast.parse("def maybe_used():\n    return 1\n")),
+            (_make_module("b", "b.py"), ast.parse("from a import *\n")),
+        ]
+        self.assertEqual(find_unused_symbols(parsed), [])
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -85,6 +85,8 @@ class CliAndUiTests(unittest.TestCase):
             parsed = json.loads(json_out.read_text(encoding="utf-8"))
             self.assertEqual(parsed["summary"]["cycle_count"], 1)
             html_text = html_out.read_text(encoding="utf-8")
+            self.assertIn("cc-hist-canvas", html_text)
+            self.assertIn("Copy Mermaid", html_text)
             self.assertIn("```mermaid", md_out.read_text(encoding="utf-8"))
             self.assertIn("flowchart LR", mmd_out.read_text(encoding="utf-8"))
             self.assertIn("maintainability_index", csv_out.read_text(encoding="utf-8"))
@@ -162,6 +164,7 @@ class CliAndUiTests(unittest.TestCase):
                 self.assertEqual(resp.status, 200)
                 body = resp.read().decode("utf-8")
                 self.assertIn("Re-analyze", body)
+                self.assertIn("cc-hist-canvas", body)
 
             with urllib.request.urlopen(f"http://127.0.0.1:{port}/api/report", timeout=5) as resp:
                 self.assertEqual(resp.status, 200)

@@ -176,10 +176,45 @@ def _run_analyze(args: argparse.Namespace) -> int:
     return 1 if violations else 0
 
 
+def _run_diff(args: argparse.Namespace) -> int:
+    """Execute the `diff` subcommand against a baseline JSON report."""
+    cfg = _merge_config(args)
+    baseline = load_baseline_dict(args.baseline)
+    current = analyze_project(
+        args.path,
+        exclude=cfg.exclude,
+        include_type_checking=cfg.include_type_checking,
+    )
+    diff = compare_reports(baseline, current)
+    if args.json:
+        print(json.dumps(diff.to_dict(), indent=2))
+    else:
+        print(format_diff_terminal(diff))
+    if args.fail_on_regression and diff.has_regressions:
+        return 1
+    return 0
+
 
 def main(argv: Sequence[str] | None = None) -> int:
     """Entry point for the `codeatlas` CLI."""
-    args = _build_parser().parse_args(argv)
-    if args.command == "analyze":
-        return _run_analyze(args)
+    parser = _build_parser()
+    args = parser.parse_args(argv)
+    try:
+        if args.command == "analyze":
+            return _run_analyze(args)
+        if args.command == "diff":
+            return _run_diff(args)
+        if args.command == "serve":
+            cfg = _merge_config(args)
+            serve_report(
+                args.path,
+                port=args.port,
+                open_browser=not args.no_open,
+                exclude=cfg.exclude,
+                include_type_checking=cfg.include_type_checking,
+            )
+            return 0
+    except (FileNotFoundError, NotADirectoryError, ValueError, OSError) as exc:
+        print(f"Error: {exc}", file=sys.stderr)
+        return 2
     return 0

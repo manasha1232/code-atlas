@@ -79,11 +79,6 @@ class ModuleReport:
         return round(total / len(self.functions), 2)
 
     @property
-    def max_nesting(self) -> int:
-        """Return deepest control-flow nesting across module functions."""
-        return max((fn.max_nesting for fn in self.functions), default=0)
-
-    @property
     def docstring_coverage(self) -> float:
         """Return percentage of documentable symbols with docstrings."""
         if self.total_documentable_symbols == 0:
@@ -106,7 +101,6 @@ class ModuleReport:
             "function_count": len(self.functions),
             "max_complexity": self.max_complexity,
             "avg_complexity": self.avg_complexity,
-            "max_nesting": self.max_nesting,
             "afferent_coupling": self.afferent_coupling,
             "efferent_coupling": self.efferent_coupling,
             "instability": self.instability,
@@ -157,3 +151,123 @@ class SkippedFile:
 
 
 @dataclass(slots=True)
+class ProjectReport:
+    """Complete analysis report for a Python codebase."""
+
+    root_path: str
+    project_name: str
+    modules: list[ModuleReport] = field(default_factory=list)
+    cycles: list[CycleReport] = field(default_factory=list)
+    unused_symbols: list[UnusedSymbol] = field(default_factory=list)
+    skipped_files: list[SkippedFile] = field(default_factory=list)
+
+    @property
+    def total_loc(self) -> int:
+        """Return sum of physical lines across all analyzed modules."""
+        return sum(mod.loc for mod in self.modules)
+
+    @property
+    def total_sloc(self) -> int:
+        """Return sum of non-blank, non-comment lines across modules."""
+        return sum(mod.sloc for mod in self.modules)
+
+    @property
+    def total_functions(self) -> int:
+        """Return total count of analyzed functions and methods."""
+        return sum(len(mod.functions) for mod in self.modules)
+
+    @property
+    def avg_complexity(self) -> float:
+        """Return mean cyclomatic complexity across all analyzed functions."""
+        all_fns = [fn for mod in self.modules for fn in mod.functions]
+        if not all_fns:
+            return 0.0
+        return round(sum(fn.cyclomatic_complexity for fn in all_fns) / len(all_fns), 2)
+
+    @property
+    def max_complexity(self) -> int:
+        """Return highest cyclomatic complexity in the project."""
+        return max((mod.max_complexity for mod in self.modules), default=0)
+
+    @property
+    def docstring_coverage(self) -> float:
+        """Return overall docstring coverage percentage across modules, classes, and functions."""
+        documented = sum(mod.documented_symbols for mod in self.modules)
+        total = sum(mod.total_documentable_symbols for mod in self.modules)
+        if total == 0:
+            return 100.0
+        return round((documented / total) * 100.0, 1)
+
+    @property
+    def health_score(self) -> int:
+        """Compute a deterministic 0-100 architecture health score."""
+        if not self.modules:
+            return 100
+        score = 100.0
+        score -= len(self.cycles) * 12.0
+        if self.avg_complexity > 5.0:
+            score -= min(25.0, (self.avg_complexity - 5.0) * 3.5)
+        if self.max_complexity > 15:
+            score -= min(20.0, (self.max_complexity - 15) * 1.5)
+        missing_doc_ratio = max(0.0, (100.0 - self.docstring_coverage) / 100.0)
+        score -= missing_doc_ratio * 20.0
+        unused_ratio = len(self.unused_symbols) / max(1, self.total_functions)
+        score -= min(10.0, unused_ratio * 30.0)
+        return max(0, min(100, round(score)))
+
+    def top_complex_functions(self, limit: int = 15) -> list[dict[str, Any]]:
+        """Return the highest-complexity functions annotated with module metadata."""
+        entries: list[dict[str, Any]] = []
+        for mod in self.modules:
+            for fn in mod.functions:
+                entries.append(
+                    {
+                        "module_name": mod.module_name,
+                        "relative_path": mod.relative_path,
+                        **fn.to_dict(),
+                    }
+                )
+        entries.sort(
+            key=lambda item: (
+                -item["cyclomatic_complexity"],
+                -item["max_nesting"],
+                -item["sloc"],
+                item["module_name"],
+                item["lineno"],
+            )
+        )
+        return entries[:limit]
+
+    def to_dict(self) -> dict[str, Any]:
+        """Serialize the complete project report to a dictionary."""
+        external_counts: dict[str, int] = {}
+        for mod in self.modules:
+            for ext in mod.external_imports:
+                external_counts[ext] = external_counts.get(ext, 0) + 1
+        top_externals = [
+            {"package": name, "dependents": count}
+            for name, count in sorted(external_counts.items(), key=lambda kv: (-kv[1], kv[0]))
+        ]
+        return {
+            "project_name": self.project_name,
+            "root_path": self.root_path,
+            "summary": {
+                "module_count": len(self.modules),
+                "total_loc": self.total_loc,
+                "total_sloc": self.total_sloc,
+                "total_functions": self.total_functions,
+                "avg_complexity": self.avg_complexity,
+                "max_complexity": self.max_complexity,
+                "cycle_count": len(self.cycles),
+                "unused_symbol_count": len(self.unused_symbols),
+                "docstring_coverage": self.docstring_coverage,
+                "health_score": self.health_score,
+                "skipped_file_count": len(self.skipped_files),
+            },
+            "cycles": [cycle.to_dict() for cycle in self.cycles],
+            "modules": [mod.to_dict() for mod in self.modules],
+            "top_complex_functions": self.top_complex_functions(25),
+            "unused_symbols": [sym.to_dict() for sym in self.unused_symbols],
+            "external_dependencies": top_externals,
+            "skipped_files": [item.to_dict() for item in self.skipped_files],
+        }

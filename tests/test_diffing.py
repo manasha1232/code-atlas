@@ -59,6 +59,7 @@ class DiffingTests(unittest.TestCase):
         self.assertEqual(diff_worse.cycle_delta, 1)
         rendered = format_diff_terminal(diff_worse)
         self.assertIn("Added Circular Dependencies:", rendered)
+        self.assertIn("Maintainability Delta:", rendered)
 
         better = _build_report(cc=3, cycles=[])
         diff_better = compare_reports(worse, better)

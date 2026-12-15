@@ -107,3 +107,42 @@ def format_markdown_report(report: ProjectReport, *, top_n: int = 10) -> str:
     return "\n".join(lines)
 
 
+def format_csv_report(report: ProjectReport) -> str:
+    """Serialize module metrics into RFC 4180 CSV text."""
+    fieldnames = [
+        "module_name",
+        "relative_path",
+        "loc",
+        "sloc",
+        "class_count",
+        "function_count",
+        "max_complexity",
+        "avg_complexity",
+        "max_nesting",
+        "afferent_coupling",
+        "efferent_coupling",
+        "instability",
+        "docstring_coverage",
+    ]
+    buf = io.StringIO()
+    writer = csv.DictWriter(buf, fieldnames=fieldnames, lineterminator="\n")
+    writer.writeheader()
+    for mod in report.modules:
+        writer.writerow(
+            {
+                "module_name": mod.module_name,
+                "relative_path": mod.relative_path,
+                "loc": mod.loc,
+                "sloc": mod.sloc,
+                "class_count": mod.class_count,
+                "function_count": len(mod.functions),
+                "max_complexity": mod.max_complexity,
+                "avg_complexity": mod.avg_complexity,
+                "max_nesting": mod.max_nesting,
+                "afferent_coupling": mod.afferent_coupling,
+                "efferent_coupling": mod.efferent_coupling,
+                "instability": mod.instability,
+                "docstring_coverage": mod.docstring_coverage,
+            }
+        )
+    return buf.getvalue()

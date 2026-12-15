@@ -159,7 +159,7 @@ def analyze_project(
     has_src_layout = src_dir.is_dir() and not (src_dir / "__init__.py").exists()
 
     resolved_cache_path = Path(cache_path) if cache_path else root_path / CACHE_FILENAME
-    cache = None
+    cache = AnalysisCache.load(resolved_cache_path) if use_cache else None
 
     files = _discover_python_files(root_path, exclude_patterns)
     report = ProjectReport(root_path=str(root_path), project_name=root_path.name)

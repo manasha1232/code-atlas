@@ -46,3 +46,75 @@ class ImportEdge:
 
 
 @dataclass(slots=True)
+class ModuleReport:
+    """Aggregated structural and complexity metrics for a single Python module."""
+
+    module_name: str
+    relative_path: str
+    loc: int
+    sloc: int
+    has_module_docstring: bool
+    class_count: int
+    documented_symbols: int
+    total_documentable_symbols: int
+    functions: list[FunctionMetric] = field(default_factory=list)
+    internal_imports: list[str] = field(default_factory=list)
+    external_imports: list[str] = field(default_factory=list)
+    type_checking_imports: list[str] = field(default_factory=list)
+    afferent_coupling: int = 0
+    efferent_coupling: int = 0
+    instability: float = 0.0
+
+    @property
+    def max_complexity(self) -> int:
+        """Return highest cyclomatic complexity among module functions."""
+        return max((fn.cyclomatic_complexity for fn in self.functions), default=0)
+
+    @property
+    def avg_complexity(self) -> float:
+        """Return mean cyclomatic complexity across module functions."""
+        if not self.functions:
+            return 0.0
+        total = sum(fn.cyclomatic_complexity for fn in self.functions)
+        return round(total / len(self.functions), 2)
+
+    @property
+    def max_nesting(self) -> int:
+        """Return deepest control-flow nesting across module functions."""
+        return max((fn.max_nesting for fn in self.functions), default=0)
+
+    @property
+    def docstring_coverage(self) -> float:
+        """Return percentage of documentable symbols with docstrings."""
+        if self.total_documentable_symbols == 0:
+            return 100.0
+        pct = (self.documented_symbols / self.total_documentable_symbols) * 100.0
+        return round(pct, 1)
+
+    def to_dict(self) -> dict[str, Any]:
+        """Serialize module report into a JSON-compatible dictionary."""
+        return {
+            "module_name": self.module_name,
+            "relative_path": self.relative_path,
+            "loc": self.loc,
+            "sloc": self.sloc,
+            "has_module_docstring": self.has_module_docstring,
+            "class_count": self.class_count,
+            "documented_symbols": self.documented_symbols,
+            "total_documentable_symbols": self.total_documentable_symbols,
+            "docstring_coverage": self.docstring_coverage,
+            "function_count": len(self.functions),
+            "max_complexity": self.max_complexity,
+            "avg_complexity": self.avg_complexity,
+            "max_nesting": self.max_nesting,
+            "afferent_coupling": self.afferent_coupling,
+            "efferent_coupling": self.efferent_coupling,
+            "instability": self.instability,
+            "internal_imports": self.internal_imports,
+            "external_imports": self.external_imports,
+            "type_checking_imports": self.type_checking_imports,
+            "functions": [fn.to_dict() for fn in self.functions],
+        }
+
+
+@dataclass(frozen=True, slots=True)

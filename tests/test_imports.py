@@ -36,6 +36,14 @@ if TYPE_CHECKING:
         edges = extract_import_edges(ast.parse(src), "mod", is_package=False, known_modules={"mod"})
         self.assertEqual(edges, [])
 
+    def test_aliased_package_and_submodule_imports(self) -> None:
+        """Aliased imports resolve accurately to internal packages and submodules."""
+        src = "import pkg.sub as sub_alias\nfrom pkg import core as c\n"
+        known = {"pkg", "pkg.sub", "pkg.core"}
+        edges = extract_import_edges(ast.parse(src), "pkg.app", is_package=False, known_modules=known)
+        targets = sorted(e.target for e in edges if e.is_internal)
+        self.assertEqual(targets, ["pkg.core", "pkg.sub"])
+
 
 if __name__ == "__main__":
     unittest.main()

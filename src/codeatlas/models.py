@@ -79,6 +79,11 @@ class ModuleReport:
         return round(total / len(self.functions), 2)
 
     @property
+    def max_nesting(self) -> int:
+        """Return deepest control-flow nesting across module functions."""
+        return max((fn.max_nesting for fn in self.functions), default=0)
+
+    @property
     def docstring_coverage(self) -> float:
         """Return percentage of documentable symbols with docstrings."""
         if self.total_documentable_symbols == 0:
@@ -101,6 +106,7 @@ class ModuleReport:
             "function_count": len(self.functions),
             "max_complexity": self.max_complexity,
             "avg_complexity": self.avg_complexity,
+            "max_nesting": self.max_nesting,
             "afferent_coupling": self.afferent_coupling,
             "efferent_coupling": self.efferent_coupling,
             "instability": self.instability,
@@ -190,6 +196,19 @@ class ProjectReport:
         return max((mod.max_complexity for mod in self.modules), default=0)
 
     @property
+    def max_nesting(self) -> int:
+        """Return deepest control-flow nesting across all analyzed modules."""
+        return max((mod.max_nesting for mod in self.modules), default=0)
+
+    @property
+    def max_function_sloc(self) -> int:
+        """Return largest source-line count among analyzed functions."""
+        return max(
+            (fn.sloc for mod in self.modules for fn in mod.functions),
+            default=0,
+        )
+
+    @property
     def docstring_coverage(self) -> float:
         """Return overall docstring coverage percentage across modules, classes, and functions."""
         documented = sum(mod.documented_symbols for mod in self.modules)
@@ -258,6 +277,8 @@ class ProjectReport:
                 "total_functions": self.total_functions,
                 "avg_complexity": self.avg_complexity,
                 "max_complexity": self.max_complexity,
+                "max_nesting": self.max_nesting,
+                "max_function_sloc": self.max_function_sloc,
                 "cycle_count": len(self.cycles),
                 "unused_symbol_count": len(self.unused_symbols),
                 "docstring_coverage": self.docstring_coverage,

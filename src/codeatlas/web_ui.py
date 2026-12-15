@@ -259,6 +259,9 @@ _HTML_TEMPLATE = """<!DOCTYPE html>
         <span class="sub" id="cycles-sub"></span>
       </div>
       <div class="card-body">
+        <div style="margin-bottom:12px">
+          <canvas id="cc-hist-canvas" style="width:100%;height:150px;display:block;background:#080d1a;border-radius:10px;border:1px solid var(--border)"></canvas>
+        </div>
         <div class="list" id="cycles-list"></div>
       </div>
     </div>

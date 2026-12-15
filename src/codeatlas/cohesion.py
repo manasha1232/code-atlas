@@ -62,3 +62,36 @@ def compute_maintainability_index(
     return round(normalized, 1)
 
 
+def _method_instance_attrs(method: ast.FunctionDef | ast.AsyncFunctionDef) -> set[str]:
+    """Collect `self.<attr>` names accessed within a method body."""
+    attrs: set[str] = set()
+    for node in ast.walk(method):
+        if isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name):
+            if node.value.id == "self":
+                attrs.add(node.attr)
+    return attrs
+
+
+def _connected_method_components(method_attrs: list[set[str]]) -> int:
+    """Count connected components among methods sharing `self` attributes (LCOM4)."""
+    count = len(method_attrs)
+    if count <= 1:
+        return count
+
+    visited = [False] * count
+    components = 0
+    for start in range(count):
+        if visited[start]:
+            continue
+        components += 1
+        stack = [start]
+        visited[start] = True
+        while stack:
+            curr = stack.pop()
+            for nxt in range(count):
+                if not visited[nxt] and (method_attrs[curr] & method_attrs[nxt]):
+                    visited[nxt] = True
+                    stack.append(nxt)
+    return components
+
+

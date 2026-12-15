@@ -43,12 +43,14 @@ class ConfigTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             (root / "pyproject.toml").write_text(
-                '[tool.codeatlas]\ninclude_type_checking = true\nmax_function_sloc = 45\n',
+                '[tool.codeatlas]\ninclude_type_checking = true\nuse_cache = true\nmax_function_sloc = 45\nmin_maintainability = 55.5\n',
                 encoding="utf-8",
             )
             cfg = load_config(root)
             self.assertTrue(cfg.include_type_checking)
+            self.assertTrue(cfg.use_cache)
             self.assertEqual(cfg.max_function_sloc, 45)
+            self.assertEqual(cfg.min_maintainability, 55.5)
 
             bad = root / "bad.toml"
             bad.write_text('max_complexity = "high"\n', encoding="utf-8")

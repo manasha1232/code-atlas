@@ -76,3 +76,30 @@ def _parse_section(section: dict[str, Any]) -> CodeAtlasConfig:
     )
 
 
+def load_config(
+    root: str | Path,
+    *,
+    config_path: str | Path | None = None,
+) -> CodeAtlasConfig:
+    """Load configuration from an explicit path, `.codeatlas.toml`, or `pyproject.toml`."""
+    if config_path is not None:
+        explicit = Path(config_path)
+        if not explicit.is_file():
+            raise FileNotFoundError(f"Config file not found: {explicit}")
+        data = tomllib.loads(explicit.read_text(encoding="utf-8"))
+        section = _extract_section(data, is_pyproject=(explicit.name == "pyproject.toml"))
+        return _parse_section(section)
+
+    root_dir = Path(root)
+    candidates = [
+        (root_dir / ".codeatlas.toml", False),
+        (root_dir / "pyproject.toml", True),
+    ]
+    for path, is_pyproject in candidates:
+        if path.is_file():
+            data = tomllib.loads(path.read_text(encoding="utf-8"))
+            section = _extract_section(data, is_pyproject=is_pyproject)
+            if section or not is_pyproject:
+                return _parse_section(section)
+
+    return CodeAtlasConfig()

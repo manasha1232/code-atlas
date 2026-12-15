@@ -115,6 +115,20 @@ def poll_events(items):
         self.assertEqual(fn.cyclomatic_complexity, 7)
         self.assertEqual(fn.max_nesting, 3)
 
+    def test_empty_function_and_multiline_strings(self) -> None:
+        """Functions with only pass/docstrings have base complexity 1 and nesting 0."""
+        src = '''
+def stub():
+    """Docstring spanning
+    multiple lines."""
+    pass
+'''
+        metrics = collect_module_metrics(src, ast.parse(src))
+        fn = metrics["functions"][0]
+        self.assertEqual(fn.cyclomatic_complexity, 1)
+        self.assertEqual(fn.max_nesting, 0)
+        self.assertTrue(fn.has_docstring)
+
 
 if __name__ == "__main__":
     unittest.main()

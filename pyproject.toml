@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "codeatlas"
-version = "0.2.0"
+version = "0.3.0"
 description = "Zero-dependency Python codebase static analyzer: AST complexity, circular dependency detection, coupling metrics, and interactive architecture explorer."
 readme = "README.md"
 requires-python = ">=3.11"

@@ -90,6 +90,69 @@ class CliAndUiTests(unittest.TestCase):
             self.assertIn("flowchart LR", mmd_out.read_text(encoding="utf-8"))
             self.assertIn("module_name,relative_path", csv_out.read_text(encoding="utf-8"))
 
+    def test_cli_diff_subcommand(self) -> None:
+        """CLI `diff` compares baseline snapshot and flags regressions cleanly."""
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            proj = tmp_path / "proj"
+            proj.mkdir()
+            (proj / "app.py").write_text('"""App."""\ndef ok():\n    """Ok."""\n    return 1\n', encoding="utf-8")
+            baseline = tmp_path / "base.json"
+
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                self.assertEqual(main(["analyze", str(proj), "--no-color", "--json", str(baseline)]), 0)
+                self.assertEqual(main(["diff", str(baseline), str(proj), "--fail-on-regression"]), 0)
+
+                (proj / "app.py").write_text(
+                    '"""App."""\ndef ok(x):\n    if x:\n        if x > 1:\n            return 2\n    return 1\n',
+                    encoding="utf-8",
+                )
+                self.assertEqual(main(["diff", str(baseline), str(proj), "--fail-on-regression"]), 1)
+
+    def test_cli_loads_project_config_file(self) -> None:
+        """CLI automatically applies `.codeatlas.toml` quality gates when present."""
+        with tempfile.TemporaryDirectory() as tmp:
+            proj = Path(tmp)
+            (proj / ".codeatlas.toml").write_text("fail_on_cycles = true\n", encoding="utf-8")
+            self._create_cyclic_project(proj)
+            buf_out = io.StringIO()
+            buf_err = io.StringIO()
+            with contextlib.redirect_stdout(buf_out), contextlib.redirect_stderr(buf_err):
+                code = main(["analyze", str(proj), "--no-color"])
+            self.assertEqual(code, 1)
+            self.assertIn("circular dependency", buf_err.getvalue())
+
+    def test_html_escapes_closing_script_tag(self) -> None:
+        """Embedded JSON escapes `</` sequences so reports cannot break script tags."""
+        report = ProjectReport(root_path="/tmp/</script><img src=x>", project_name="evil</script>")
+        rendered = render_html_report(report, live_mode=False)
+        self.assertNotIn("evil</script>", rendered)
+        self.assertIn("<\\/script>", rendered)
+
+    def test_live_server_endpoints(self) -> None:
+        """Live HTTP server responds with HTML UI on `/` and JSON payload on `/api/report`."""
+        repo_root = Path(__file__).resolve().parents[1] / "src"
+        server = create_server(repo_root, port=0)
+        port = server.server_address[1]
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            with urllib.request.urlopen(f"http://127.0.0.1:{port}/", timeout=5) as resp:
+                self.assertEqual(resp.status, 200)
+                body = resp.read().decode("utf-8")
+                self.assertIn("Re-analyze", body)
+
+            with urllib.request.urlopen(f"http://127.0.0.1:{port}/api/report", timeout=5) as resp:
+                self.assertEqual(resp.status, 200)
+                payload = json.loads(resp.read().decode("utf-8"))
+                self.assertEqual(payload["summary"]["cycle_count"], 0)
+                self.assertGreater(payload["summary"]["module_count"], 5)
+        finally:
+            server.shutdown()
+            server.server_close()
+            thread.join(timeout=2)
+
 
 if __name__ == "__main__":
     unittest.main()

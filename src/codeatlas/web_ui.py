@@ -677,6 +677,16 @@ document.querySelectorAll("#modules-table th[data-key]").forEach(th => {
   });
 });
 
+document.getElementById("download-json-btn").addEventListener("click", () => {
+  const blob = new Blob([JSON.stringify(REPORT, null, 2)], { type: "application/json" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = `${REPORT.project_name || "codeatlas"}-report.json`;
+  a.click();
+  URL.revokeObjectURL(url);
+});
+
 if (LIVE_MODE) {
   const btn = document.getElementById("reanalyze-btn");
   if (btn) {

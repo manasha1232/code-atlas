@@ -3,13 +3,40 @@
 from __future__ import annotations
 
 import argparse
+import json
 import sys
 from pathlib import Path
 from typing import Sequence
 
+from codeatlas import __version__
 from codeatlas.analyzer import analyze_project
-from codeatlas.reporters import evaluate_gates, format_json_report, format_terminal_report
+from codeatlas.config import CodeAtlasConfig, load_config
+from codeatlas.diffing import compare_reports, format_diff_terminal, load_baseline_dict
+from codeatlas.exporters import (
+    format_csv_report,
+    format_markdown_report,
+    format_mermaid_graph,
+)
+from codeatlas.models import ProjectReport
+from codeatlas.reporters import (
+    evaluate_gates,
+    format_json_report,
+    format_terminal_report,
+)
 from codeatlas.web_ui import render_html_report, serve_report
+
+
+def _add_shared_analysis_flags(cmd: argparse.ArgumentParser) -> None:
+    """Attach common discovery and config flags to a subcommand parser."""
+    cmd.add_argument("path", nargs="?", default=".", help="Project root directory (default: .)")
+    cmd.add_argument("--config", metavar="FILE", help="Explicit TOML configuration file path")
+    cmd.add_argument("--exclude", action="append", default=[], help="Glob pattern to exclude")
+    cmd.add_argument(
+        "--include-type-checking",
+        action="store_true",
+        default=None,
+        help="Include `if TYPE_CHECKING:` imports in dependency graph",
+    )
 
 
 def _build_parser() -> argparse.ArgumentParser:
@@ -18,64 +45,96 @@ def _build_parser() -> argparse.ArgumentParser:
         prog="codeatlas",
         description="Zero-dependency Python AST complexity and dependency analyzer.",
     )
+    parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
     subparsers = parser.add_subparsers(dest="command", required=True)
 
-    analyze_cmd = subparsers.add_parser("analyze", help="Analyze a Python codebase.")
-    analyze_cmd.add_argument("path", nargs="?", default=".", help="Project root directory")
-    analyze_cmd.add_argument("--exclude", action="append", default=[], help="Glob pattern to exclude")
-    analyze_cmd.add_argument("--include-type-checking", action="store_true")
-    analyze_cmd.add_argument("--json", nargs="?", const="-", metavar="FILE")
-    analyze_cmd.add_argument("--html", metavar="FILE")
-    analyze_cmd.add_argument("--top", type=int, default=10)
-    analyze_cmd.add_argument("--no-color", action="store_true")
-    analyze_cmd.add_argument("--fail-on-cycles", action="store_true")
-    analyze_cmd.add_argument("--max-complexity", type=int, default=None)
-    analyze_cmd.add_argument("--min-doc-coverage", type=float, default=None)
+    analyze_cmd = subparsers.add_parser(
+        "analyze",
+        help="Analyze a Python codebase and print or export reports.",
+    )
+    _add_shared_analysis_flags(analyze_cmd)
+    analyze_cmd.add_argument("--json", nargs="?", const="-", metavar="FILE", help="Write JSON report")
+    analyze_cmd.add_argument("--html", metavar="FILE", help="Write interactive HTML dashboard to FILE")
+    analyze_cmd.add_argument("--markdown", metavar="FILE", help="Write Markdown report to FILE")
+    analyze_cmd.add_argument("--mermaid", metavar="FILE", help="Write Mermaid flowchart to FILE")
+    analyze_cmd.add_argument("--csv", metavar="FILE", help="Write CSV module table to FILE")
+    analyze_cmd.add_argument("--top", type=int, default=None, help="Number of hotspots to show")
+    analyze_cmd.add_argument("--no-color", action="store_true", help="Disable ANSI colors in terminal output")
+    analyze_cmd.add_argument("--fail-on-cycles", action="store_true", default=None, help="Exit 1 if cycles exist")
+    analyze_cmd.add_argument("--max-complexity", type=int, default=None, help="Fail if max complexity exceeds N")
+    analyze_cmd.add_argument("--max-nesting", type=int, default=None, help="Fail if max nesting exceeds N")
+    analyze_cmd.add_argument("--max-fn-sloc", type=int, default=None, help="Fail if max function SLOC exceeds N")
+    analyze_cmd.add_argument(
+        "--min-doc-coverage",
+        type=float,
+        default=None,
+        help="Fail if docstring coverage falls below PCT",
+    )
 
-    serve_cmd = subparsers.add_parser("serve", help="Launch live CodeAtlas dashboard.")
-    serve_cmd.add_argument("path", nargs="?", default=".")
-    serve_cmd.add_argument("--port", type=int, default=8765)
-    serve_cmd.add_argument("--no-open", action="store_true")
-    serve_cmd.add_argument("--exclude", action="append", default=[])
-    serve_cmd.add_argument("--include-type-checking", action="store_true")
+    serve_cmd = subparsers.add_parser(
+        "serve",
+        help="Launch interactive local CodeAtlas dashboard server.",
+    )
+    _add_shared_analysis_flags(serve_cmd)
+    serve_cmd.add_argument("--port", type=int, default=8765, help="Local HTTP port (default: 8765)")
+    serve_cmd.add_argument("--no-open", action="store_true", help="Do not auto-open web browser")
+
+    diff_cmd = subparsers.add_parser(
+        "diff",
+        help="Compare current analysis against a saved baseline JSON report.",
+    )
+    diff_cmd.add_argument("baseline", help="Path to baseline JSON report")
+    _add_shared_analysis_flags(diff_cmd)
+    diff_cmd.add_argument("--json", action="store_true", help="Print diff output as JSON")
+    diff_cmd.add_argument(
+        "--fail-on-regression",
+        action="store_true",
+        help="Exit 1 if new cycles, higher max complexity, or lower health score are detected",
+    )
+
     return parser
+
+
+def _write_text_file(path_str: str, content: str) -> None:
+    """Write text content to a destination path, creating parent directories."""
+    target = Path(path_str)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text(content, encoding="utf-8")
+
+
+def _merge_config(args: argparse.Namespace) -> CodeAtlasConfig:
+    """Load project TOML config and apply explicit CLI overrides."""
+    cfg = load_config(args.path, config_path=args.config)
+    return CodeAtlasConfig(
+        exclude=tuple([*cfg.exclude, *args.exclude]),
+        include_type_checking=(
+            args.include_type_checking
+            if args.include_type_checking is not None
+            else cfg.include_type_checking
+        ),
+        fail_on_cycles=(
+            args.fail_on_cycles if getattr(args, "fail_on_cycles", None) is not None else cfg.fail_on_cycles
+        ),
+        max_complexity=(
+            args.max_complexity if getattr(args, "max_complexity", None) is not None else cfg.max_complexity
+        ),
+        max_nesting=(
+            args.max_nesting if getattr(args, "max_nesting", None) is not None else cfg.max_nesting
+        ),
+        max_function_sloc=(
+            args.max_fn_sloc if getattr(args, "max_fn_sloc", None) is not None else cfg.max_function_sloc
+        ),
+        min_doc_coverage=(
+            args.min_doc_coverage
+            if getattr(args, "min_doc_coverage", None) is not None
+            else cfg.min_doc_coverage
+        ),
+        top=args.top if getattr(args, "top", None) is not None else cfg.top,
+    )
+
 
 
 def main(argv: Sequence[str] | None = None) -> int:
     """Entry point for the `codeatlas` CLI."""
-    args = _build_parser().parse_args(argv)
-    try:
-        if args.command == "serve":
-            serve_report(
-                args.path,
-                port=args.port,
-                open_browser=not args.no_open,
-                exclude=tuple(args.exclude),
-                include_type_checking=args.include_type_checking,
-            )
-            return 0
-        report = analyze_project(
-            args.path,
-            exclude=tuple(args.exclude),
-            include_type_checking=args.include_type_checking,
-        )
-        if args.html:
-            Path(args.html).write_text(render_html_report(report), encoding="utf-8")
-        if args.json == "-":
-            print(format_json_report(report))
-        else:
-            if args.json:
-                Path(args.json).write_text(format_json_report(report), encoding="utf-8")
-            print(format_terminal_report(report, color=(not args.no_color and sys.stdout.isatty()), top_n=args.top))
-        violations = evaluate_gates(
-            report,
-            fail_on_cycles=args.fail_on_cycles,
-            max_complexity=args.max_complexity,
-            min_doc_coverage=args.min_doc_coverage,
-        )
-        for msg in violations:
-            print(f"GATE FAILED: {msg}", file=sys.stderr)
-        return 1 if violations else 0
-    except (FileNotFoundError, NotADirectoryError, OSError) as exc:
-        print(f"Error: {exc}", file=sys.stderr)
-        return 2
+    _build_parser().parse_args(argv)
+    return 0

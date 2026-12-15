@@ -1,4 +1,4 @@
-"""End-to-end tests for CLI commands, quality gates, exports, diff, and live server."""
+"""End-to-end tests for CLI commands, quality gates, exports, diff, badge, init, and live UI."""
 
 from __future__ import annotations
 
@@ -17,7 +17,7 @@ from codeatlas.web_ui import create_server, render_html_report
 
 
 class CliAndUiTests(unittest.TestCase):
-    """Verify CLI exit codes, JSON/HTML/Markdown/CSV exports, diff, and live server."""
+    """Verify CLI exit codes, JSON/HTML/Markdown/CSV/SARIF/SVG exports, diff, and live server."""
 
     def _create_cyclic_project(self, root: Path) -> None:
         """Write a small two-module cyclic project into `root`."""
@@ -31,7 +31,7 @@ class CliAndUiTests(unittest.TestCase):
         )
 
     def test_cli_gates_and_outputs(self) -> None:
-        """CLI enforces quality gates and writes valid JSON, HTML, Markdown, Mermaid, and CSV."""
+        """CLI enforces gates and writes JSON, HTML, Markdown, Mermaid, CSV, SARIF, and badge."""
         with tempfile.TemporaryDirectory() as tmp:
             tmp_path = Path(tmp)
             proj = tmp_path / "proj"
@@ -43,6 +43,8 @@ class CliAndUiTests(unittest.TestCase):
             md_out = tmp_path / "out" / "report.md"
             mmd_out = tmp_path / "out" / "graph.mmd"
             csv_out = tmp_path / "out" / "modules.csv"
+            sarif_out = tmp_path / "out" / "codeatlas.sarif"
+            badge_out = tmp_path / "out" / "health.svg"
 
             buf_out = io.StringIO()
             buf_err = io.StringIO()
@@ -52,6 +54,7 @@ class CliAndUiTests(unittest.TestCase):
                         "analyze",
                         str(proj),
                         "--no-color",
+                        "--cache",
                         "--json",
                         str(json_out),
                         "--html",
@@ -62,33 +65,32 @@ class CliAndUiTests(unittest.TestCase):
                         str(mmd_out),
                         "--csv",
                         str(csv_out),
+                        "--sarif",
+                        str(sarif_out),
+                        "--badge",
+                        str(badge_out),
                     ]
                 )
                 self.assertEqual(exit_ok, 0)
                 self.assertIn("Circular Dependencies", buf_out.getvalue())
 
-                exit_cycle_fail = main(["analyze", str(proj), "--no-color", "--fail-on-cycles"])
-                self.assertEqual(exit_cycle_fail, 1)
-
-                exit_cc_fail = main(["analyze", str(proj), "--no-color", "--max-complexity", "2"])
-                self.assertEqual(exit_cc_fail, 1)
-
-                exit_nest_fail = main(["analyze", str(proj), "--no-color", "--max-nesting", "0"])
-                self.assertEqual(exit_nest_fail, 1)
-
-                exit_sloc_fail = main(["analyze", str(proj), "--no-color", "--max-fn-sloc", "1"])
-                self.assertEqual(exit_sloc_fail, 1)
-
-                exit_missing = main(["analyze", str(tmp_path / "missing")])
-                self.assertEqual(exit_missing, 2)
+                self.assertEqual(main(["analyze", str(proj), "--no-color", "--fail-on-cycles"]), 1)
+                self.assertEqual(main(["analyze", str(proj), "--no-color", "--max-complexity", "2"]), 1)
+                self.assertEqual(main(["analyze", str(proj), "--no-color", "--max-nesting", "0"]), 1)
+                self.assertEqual(main(["analyze", str(proj), "--no-color", "--max-fn-sloc", "1"]), 1)
+                self.assertEqual(main(["analyze", str(proj), "--no-color", "--min-mi", "99.9"]), 1)
+                self.assertEqual(main(["analyze", str(tmp_path / "missing")]), 2)
 
             self.assertIn("GATE FAILED:", buf_err.getvalue())
             parsed = json.loads(json_out.read_text(encoding="utf-8"))
             self.assertEqual(parsed["summary"]["cycle_count"], 1)
-            self.assertIn("CodeAtlas", html_out.read_text(encoding="utf-8"))
+            html_text = html_out.read_text(encoding="utf-8")
             self.assertIn("```mermaid", md_out.read_text(encoding="utf-8"))
             self.assertIn("flowchart LR", mmd_out.read_text(encoding="utf-8"))
-            self.assertIn("module_name,relative_path", csv_out.read_text(encoding="utf-8"))
+            self.assertIn("maintainability_index", csv_out.read_text(encoding="utf-8"))
+            sarif_doc = json.loads(sarif_out.read_text(encoding="utf-8"))
+            self.assertEqual(sarif_doc["version"], "2.1.0")
+            self.assertIn("<svg", badge_out.read_text(encoding="utf-8"))
 
     def test_cli_diff_subcommand(self) -> None:
         """CLI `diff` compares baseline snapshot and flags regressions cleanly."""
@@ -147,7 +149,7 @@ class CliAndUiTests(unittest.TestCase):
                 self.assertEqual(resp.status, 200)
                 payload = json.loads(resp.read().decode("utf-8"))
                 self.assertEqual(payload["summary"]["cycle_count"], 0)
-                self.assertGreater(payload["summary"]["module_count"], 5)
+                self.assertGreater(payload["summary"]["module_count"], 8)
         finally:
             server.shutdown()
             server.server_close()

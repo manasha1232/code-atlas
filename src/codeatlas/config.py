@@ -14,11 +14,13 @@ class CodeAtlasConfig:
 
     exclude: tuple[str, ...] = ()
     include_type_checking: bool = False
+    use_cache: bool = False
     fail_on_cycles: bool = False
     max_complexity: int | None = None
     max_nesting: int | None = None
     max_function_sloc: int | None = None
     min_doc_coverage: float | None = None
+    min_maintainability: float | None = None
     top: int = 10
 
 
@@ -67,11 +69,13 @@ def _parse_section(section: dict[str, Any]) -> CodeAtlasConfig:
     return CodeAtlasConfig(
         exclude=tuple(raw_exclude),
         include_type_checking=bool(section.get("include_type_checking", False)),
+        use_cache=bool(section.get("use_cache", False)),
         fail_on_cycles=bool(section.get("fail_on_cycles", False)),
         max_complexity=_opt_int(section, "max_complexity"),
         max_nesting=_opt_int(section, "max_nesting"),
         max_function_sloc=_opt_int(section, "max_function_sloc"),
         min_doc_coverage=_opt_float(section, "min_doc_coverage"),
+        min_maintainability=_opt_float(section, "min_maintainability"),
         top=top_val,
     )
 

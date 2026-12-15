@@ -94,6 +94,14 @@ def main():
         ]
         self.assertEqual(find_unused_symbols(parsed), [])
 
+    def test_isolated_nodes_have_zero_coupling_and_instability(self) -> None:
+        """Isolated modules with no internal edges have Ca=0, Ce=0, and I=0.0."""
+        mods = [_make_module("isolated_a"), _make_module("isolated_b")]
+        adj = {"isolated_a": set(), "isolated_b": set()}
+        compute_coupling_metrics(mods, adj)
+        for mod in mods:
+            self.assertEqual((mod.afferent_coupling, mod.efferent_coupling, mod.instability), (0, 0, 0.0))
+
 
 if __name__ == "__main__":
     unittest.main()

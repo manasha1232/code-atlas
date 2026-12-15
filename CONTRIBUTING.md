@@ -34,3 +34,9 @@ python -m codeatlas analyze src --fail-on-cycles --max-complexity 15 --max-nesti
 - Add concise docstrings to every public and private module, class, and function.
 - Avoid introducing circular dependencies inside `src/codeatlas/`.
 - Add unit tests in `tests/` covering any new metrics, exporters, or CLI flags.
+
+## Project Layout
+
+- `src/codeatlas/`: Core analyzer (`complexity.py`, `imports.py`, `graph.py`, `cohesion.py`, `cache.py`, `analyzer.py`) and output layers (`reporters.py`, `exporters.py`, `sarif.py`, `badges.py`, `diffing.py`, `web_ui.py`, `cli.py`).
+- `tests/`: Pure `unittest` suite mirroring each module.
+- `docs/` & `examples/`: Reference guides and sample configuration files.

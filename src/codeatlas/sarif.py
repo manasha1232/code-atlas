@@ -41,3 +41,83 @@ _SARIF_RULES: list[dict[str, Any]] = [
 ]
 
 
+def _make_result(
+    rule_id: str,
+    level: str,
+    message: str,
+    uri: str,
+    start_line: int = 1,
+) -> dict[str, Any]:
+    """Construct a single SARIF 2.1.0 result entry."""
+    return {
+        "ruleId": rule_id,
+        "level": level,
+        "message": {"text": message},
+        "locations": [
+            {
+                "physicalLocation": {
+                    "artifactLocation": {"uri": uri},
+                    "region": {"startLine": max(1, start_line)},
+                }
+            }
+        ],
+    }
+
+
+def _collect_sarif_results(
+    report: ProjectReport,
+    *,
+    complexity_threshold: int = 10,
+    nesting_threshold: int = 4,
+) -> list[dict[str, Any]]:
+    """Map cycles, complexity/nesting hotspots, and unused symbols to SARIF results."""
+    results: list[dict[str, Any]] = []
+    path_by_module = {mod.module_name: mod.relative_path for mod in report.modules}
+
+    for cycle in report.cycles:
+        first_mod = cycle.example_path[0] if cycle.example_path else cycle.modules[0]
+        uri = path_by_module.get(first_mod, first_mod)
+        chain = " -> ".join(cycle.example_path)
+        results.append(
+            _make_result("CA001", "error", f"Circular dependency cycle: {chain}", uri, 1)
+        )
+
+    for mod in report.modules:
+        for fn in mod.functions:
+            if fn.cyclomatic_complexity > complexity_threshold:
+                results.append(
+                    _make_result(
+                        "CA002",
+                        "warning",
+                        f"Function '{fn.qualified_name}' has cyclomatic complexity "
+                        f"{fn.cyclomatic_complexity} (threshold {complexity_threshold}).",
+                        mod.relative_path,
+                        fn.lineno,
+                    )
+                )
+            if fn.max_nesting > nesting_threshold:
+                results.append(
+                    _make_result(
+                        "CA003",
+                        "warning",
+                        f"Function '{fn.qualified_name}' has nesting depth "
+                        f"{fn.max_nesting} (threshold {nesting_threshold}).",
+                        mod.relative_path,
+                        fn.lineno,
+                    )
+                )
+
+    for sym in report.unused_symbols:
+        results.append(
+            _make_result(
+                "CA004",
+                "note",
+                f"Top-level {sym.kind} '{sym.symbol_name}' appears unreferenced.",
+                sym.relative_path,
+                sym.lineno,
+            )
+        )
+
+    return results
+
+

@@ -90,6 +90,31 @@ class Worker:
         self.assertEqual(fn.max_nesting, 3)
         self.assertGreater(count_source_sloc(src), 10)
 
+    def test_trystar_boolean_chains_and_while_else(self) -> None:
+        """Python 3.11 except* handlers, boolean chains, and while/else add expected branches."""
+        src = '''
+def poll_events(items):
+    """Process event batches."""
+    idx = 0
+    while idx < len(items):
+        try:
+            if items[idx] and (idx > 0 or idx == 0):
+                idx += 1
+        except* ValueError:
+            idx += 1
+        except* KeyError:
+            idx += 2
+    else:
+        return idx
+    return idx
+'''
+        tree = ast.parse(src)
+        metrics = collect_module_metrics(src, tree)
+        fn = metrics["functions"][0]
+        # 1 base + while (1) + if (1) + `and` (1) + `or` (1) + 2 except* (2) = 7
+        self.assertEqual(fn.cyclomatic_complexity, 7)
+        self.assertEqual(fn.max_nesting, 3)
+
 
 if __name__ == "__main__":
     unittest.main()

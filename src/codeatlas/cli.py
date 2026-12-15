@@ -106,6 +106,16 @@ def _build_parser() -> argparse.ArgumentParser:
         help="Exit 1 if new cycles, higher max complexity, or lower health score are detected",
     )
 
+    badge_cmd = subparsers.add_parser("badge", help="Generate a standalone SVG status badge.")
+    _add_shared_analysis_flags(badge_cmd)
+    badge_cmd.add_argument(
+        "--metric",
+        choices=("health", "complexity", "docs", "cycles"),
+        default="health",
+        help="Metric to display on the SVG badge (default: health)",
+    )
+    badge_cmd.add_argument("--output", "-o", default="-", help="Output SVG file path (default: stdout)")
+
     return parser
 
 
@@ -218,6 +228,23 @@ def _run_diff(args: argparse.Namespace) -> int:
     return 1 if args.fail_on_regression and diff.has_regressions else 0
 
 
+def _run_badge(args: argparse.Namespace) -> int:
+    """Execute the `badge` subcommand and emit an SVG badge."""
+    cfg = _merge_config(args)
+    report = analyze_project(
+        args.path,
+        exclude=cfg.exclude,
+        include_type_checking=cfg.include_type_checking,
+        use_cache=cfg.use_cache,
+    )
+    svg = render_project_badge(report, metric=args.metric)
+    if args.output == "-":
+        print(svg, end="")
+    else:
+        _write_text_file(args.output, svg)
+    return 0
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     """Entry point for the `codeatlas` CLI."""
     parser = _build_parser()
@@ -227,6 +254,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             return _run_analyze(args)
         if args.command == "diff":
             return _run_diff(args)
+        if args.command == "badge":
+            return _run_badge(args)
         if args.command == "serve":
             cfg = _merge_config(args)
             serve_report(

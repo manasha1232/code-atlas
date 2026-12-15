@@ -63,6 +63,7 @@ def format_markdown_report(report: ProjectReport, *, top_n: int = 10) -> str:
         f"| Functions | {report.total_functions} |",
         f"| Complexity (Avg / Max) | {report.avg_complexity} / {report.max_complexity} |",
         f"| Max Nesting | {report.max_nesting} |",
+        f"| Avg Maintainability | {report.avg_maintainability:.1f}/100 |",
         f"| Docstring Coverage | {report.docstring_coverage:.1f}% |",
         f"| Circular Dependencies | {len(report.cycles)} |",
         f"| Unused Candidates | {len(report.unused_symbols)} |",
@@ -122,6 +123,7 @@ def format_csv_report(report: ProjectReport) -> str:
         "afferent_coupling",
         "efferent_coupling",
         "instability",
+        "maintainability_index",
         "docstring_coverage",
     ]
     buf = io.StringIO()
@@ -142,6 +144,7 @@ def format_csv_report(report: ProjectReport) -> str:
                 "afferent_coupling": mod.afferent_coupling,
                 "efferent_coupling": mod.efferent_coupling,
                 "instability": mod.instability,
+                "maintainability_index": mod.maintainability_index,
                 "docstring_coverage": mod.docstring_coverage,
             }
         )

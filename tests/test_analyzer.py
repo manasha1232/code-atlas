@@ -65,6 +65,12 @@ def make_value() -> dict[str, int]:
             self.assertEqual(by_name["demo.service"].external_imports, ["json"])
             self.assertEqual(by_name["demo.service"].internal_imports, ["demo.models", "demo.sub.helper"])
             self.assertEqual(by_name["demo.models"].type_checking_imports, ["demo.service"])
+            self.assertGreater(by_name["demo.service"].maintainability_index, 0.0)
+            self.assertEqual(len(by_name["demo.service"].classes), 1)
+
+            cached = analyze_project(root, use_cache=True)
+            cached_again = analyze_project(root, use_cache=True)
+            self.assertEqual(cached.to_dict(), cached_again.to_dict())
 
             with_tc = analyze_project(root, include_type_checking=True)
             self.assertEqual(len(with_tc.cycles), 1)

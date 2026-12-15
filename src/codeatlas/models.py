@@ -28,6 +28,24 @@ class FunctionMetric:
 
 
 @dataclass(frozen=True, slots=True)
+class ClassMetric:
+    """Cohesion and structural metrics for a Python class definition."""
+
+    name: str
+    lineno: int
+    method_count: int
+    public_method_count: int
+    attribute_count: int
+    lcom_components: int
+    cohesion_score: float
+    has_docstring: bool
+
+    def to_dict(self) -> dict[str, Any]:
+        """Serialize class metrics into a JSON-compatible dictionary."""
+        return asdict(self)
+
+
+@dataclass(frozen=True, slots=True)
 class ImportEdge:
     """Represents a resolved import statement from a source module."""
 
@@ -58,12 +76,14 @@ class ModuleReport:
     documented_symbols: int
     total_documentable_symbols: int
     functions: list[FunctionMetric] = field(default_factory=list)
+    classes: list[ClassMetric] = field(default_factory=list)
     internal_imports: list[str] = field(default_factory=list)
     external_imports: list[str] = field(default_factory=list)
     type_checking_imports: list[str] = field(default_factory=list)
     afferent_coupling: int = 0
     efferent_coupling: int = 0
     instability: float = 0.0
+    maintainability_index: float = 100.0
 
     @property
     def max_complexity(self) -> int:
@@ -110,10 +130,12 @@ class ModuleReport:
             "afferent_coupling": self.afferent_coupling,
             "efferent_coupling": self.efferent_coupling,
             "instability": self.instability,
+            "maintainability_index": self.maintainability_index,
             "internal_imports": self.internal_imports,
             "external_imports": self.external_imports,
             "type_checking_imports": self.type_checking_imports,
             "functions": [fn.to_dict() for fn in self.functions],
+            "classes": [cls.to_dict() for cls in self.classes],
         }
 
 

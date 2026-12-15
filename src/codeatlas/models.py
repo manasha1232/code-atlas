@@ -118,3 +118,42 @@ class ModuleReport:
 
 
 @dataclass(frozen=True, slots=True)
+class CycleReport:
+    """Represents a strongly connected component forming a circular dependency."""
+
+    modules: list[str]
+    example_path: list[str]
+
+    def to_dict(self) -> dict[str, Any]:
+        """Serialize cycle report into a JSON-compatible dictionary."""
+        return {"modules": self.modules, "example_path": self.example_path}
+
+
+@dataclass(frozen=True, slots=True)
+class UnusedSymbol:
+    """Candidate unreferenced top-level function or class."""
+
+    module_name: str
+    relative_path: str
+    symbol_name: str
+    kind: str
+    lineno: int
+
+    def to_dict(self) -> dict[str, Any]:
+        """Serialize unused symbol into a JSON-compatible dictionary."""
+        return asdict(self)
+
+
+@dataclass(frozen=True, slots=True)
+class SkippedFile:
+    """Represents a source file skipped due to parse or encoding failure."""
+
+    relative_path: str
+    reason: str
+
+    def to_dict(self) -> dict[str, Any]:
+        """Serialize skipped file info into a JSON-compatible dictionary."""
+        return asdict(self)
+
+
+@dataclass(slots=True)

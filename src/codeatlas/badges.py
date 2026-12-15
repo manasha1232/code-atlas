@@ -87,3 +87,7 @@ def render_svg_badge(label: str, value: str, color: str) -> str:
     )
 
 
+def render_project_badge(report: ProjectReport, *, metric: str = "health") -> str:
+    """Render an SVG badge summarizing a selected metric on `report`."""
+    label, value, color = _metric_color(metric, report)
+    return render_svg_badge(label, value, color)

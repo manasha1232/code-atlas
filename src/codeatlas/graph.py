@@ -135,3 +135,124 @@ def compute_coupling_metrics(
         mod.instability = round(ce / (ca + ce), 3) if (ca + ce) > 0 else 0.0
 
 
+def _extract_dunder_all(tree: ast.Module) -> set[str]:
+    """Extract string literal entries assigned to `__all__` at module top level."""
+    exported: set[str] = set()
+    for stmt in tree.body:
+        if not isinstance(stmt, ast.Assign):
+            continue
+        if not any(isinstance(t, ast.Name) and t.id == "__all__" for t in stmt.targets):
+            continue
+        if isinstance(stmt.value, (ast.List, ast.Tuple, ast.Set)):
+            for elt in stmt.value.elts:
+                if isinstance(elt, ast.Constant) and isinstance(elt.value, str):
+                    exported.add(elt.value)
+    return exported
+
+
+def _collect_symbol_references(tree: ast.Module) -> set[str]:
+    """Collect referenced symbol names from loads, attributes, and imports."""
+    referenced_names: set[str] = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Load):
+            referenced_names.add(node.id)
+        elif isinstance(node, ast.Attribute):
+            referenced_names.add(node.attr)
+        elif isinstance(node, (ast.ImportFrom, ast.Import)):
+            for alias in node.names:
+                referenced_names.add(alias.name.split(".")[-1])
+                if alias.asname:
+                    referenced_names.add(alias.asname)
+    return referenced_names
+
+
+def _has_star_import(tree: ast.Module) -> bool:
+    """Return True if a module contains `from ... import *`."""
+    return any(
+        isinstance(node, ast.ImportFrom) and any(alias.name == "*" for alias in node.names)
+        for node in ast.walk(tree)
+    )
+
+
+def _is_test_module(module_name: str, relative_path: str) -> bool:
+    """Return True if a module appears to belong to a test suite."""
+    parts = relative_path.replace("\\", "/").split("/")
+    filename = parts[-1]
+    return (
+        "tests" in parts[:-1]
+        or "test" in parts[:-1]
+        or filename.startswith("test_")
+        or filename.endswith("_test.py")
+        or module_name.startswith("tests.")
+    )
+
+
+def _is_exempt_symbol(stmt: ast.stmt, exported: set[str]) -> bool:
+    """Return True if a top-level definition is exempt from unused-symbol reporting."""
+    if not isinstance(stmt, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+        return True
+    name = stmt.name
+    if name in exported or name == "main" or name.startswith("test_"):
+        return True
+    if name.startswith("__") and name.endswith("__"):
+        return True
+    return isinstance(stmt, (ast.FunctionDef, ast.AsyncFunctionDef)) and bool(stmt.decorator_list)
+
+
+def _scan_module_unused(
+    mod: ModuleReport,
+    tree: ast.Module,
+    local_refs: set[str],
+    all_refs: dict[str, set[str]],
+) -> list[UnusedSymbol]:
+    """Collect unreferenced top-level definitions in a single non-test module."""
+    if _is_test_module(mod.module_name, mod.relative_path):
+        return []
+    if mod.relative_path.endswith("__init__.py") or mod.relative_path.endswith("__main__.py"):
+        return []
+
+    exported = _extract_dunder_all(tree)
+    findings: list[UnusedSymbol] = []
+    for stmt in tree.body:
+        if _is_exempt_symbol(stmt, exported):
+            continue
+        name = getattr(stmt, "name")
+        referrers = all_refs.get(name, set())
+        used_elsewhere = any(ref_mod != mod.module_name for ref_mod in referrers)
+        if not used_elsewhere and name not in local_refs:
+            kind = "class" if isinstance(stmt, ast.ClassDef) else "function"
+            findings.append(
+                UnusedSymbol(
+                    module_name=mod.module_name,
+                    relative_path=mod.relative_path,
+                    symbol_name=name,
+                    kind=kind,
+                    lineno=stmt.lineno,
+                )
+            )
+    return findings
+
+
+def find_unused_symbols(
+    parsed_modules: list[tuple[ModuleReport, ast.Module]],
+) -> list[UnusedSymbol]:
+    """Heuristically identify top-level functions and classes with no project references."""
+    per_module_refs: dict[str, set[str]] = {}
+    all_external_refs: dict[str, set[str]] = {}
+
+    for mod, tree in parsed_modules:
+        if _has_star_import(tree):
+            return []
+        refs = _collect_symbol_references(tree)
+        per_module_refs[mod.module_name] = refs
+        for name in refs:
+            all_external_refs.setdefault(name, set()).add(mod.module_name)
+
+    unused: list[UnusedSymbol] = []
+    for mod, tree in parsed_modules:
+        unused.extend(
+            _scan_module_unused(mod, tree, per_module_refs[mod.module_name], all_external_refs)
+        )
+
+    unused.sort(key=lambda item: (item.relative_path, item.lineno, item.symbol_name))
+    return unused

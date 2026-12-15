@@ -189,3 +189,94 @@ class _FunctionMetricsVisitor(ast.NodeVisitor):
         self.generic_visit(node)
 
 
+class _ModuleMetricsCollector(ast.NodeVisitor):
+    """Collects per-function complexity and docstring coverage across a module."""
+
+    def __init__(self, source: str, tree: ast.Module) -> None:
+        """Initialize module collector with source text and parsed AST."""
+        self.source = source
+        self.has_module_docstring = ast.get_docstring(tree) is not None
+        self.class_count = 0
+        self.documented_symbols = 1 if self.has_module_docstring else 0
+        self.total_documentable_symbols = 1
+        self.functions: list[FunctionMetric] = []
+        self._scope: list[str] = []
+
+    def visit_ClassDef(self, node: ast.ClassDef) -> None:
+        """Record class docstring coverage and traverse class body."""
+        self.class_count += 1
+        self.total_documentable_symbols += 1
+        if ast.get_docstring(node) is not None:
+            self.documented_symbols += 1
+        self._scope.append(node.name)
+        try:
+            self.generic_visit(node)
+        finally:
+            self._scope.pop()
+
+    def visit_FunctionDef(self, node: ast.FunctionDef) -> None:
+        """Collect metrics for synchronous functions and methods."""
+        self._record_function(node, is_async=False)
+
+    def visit_AsyncFunctionDef(self, node: ast.AsyncFunctionDef) -> None:
+        """Collect metrics for asynchronous functions and methods."""
+        self._record_function(node, is_async=True)
+
+    def _record_function(
+        self,
+        node: ast.FunctionDef | ast.AsyncFunctionDef,
+        *,
+        is_async: bool,
+    ) -> None:
+        """Compute complexity, nesting, and docstring metrics for a function node."""
+        self.total_documentable_symbols += 1
+        has_doc = ast.get_docstring(node) is not None
+        if has_doc:
+            self.documented_symbols += 1
+
+        visitor = _FunctionMetricsVisitor()
+        visitor.analyze_body(node.body)
+
+        end_lineno = getattr(node, "end_lineno", None) or node.lineno
+        loc = max(1, end_lineno - node.lineno + 1)
+        sloc = count_source_sloc(self.source, start_line=node.lineno, end_line=end_lineno)
+        qualified_name = ".".join([*self._scope, node.name])
+
+        self.functions.append(
+            FunctionMetric(
+                name=node.name,
+                qualified_name=qualified_name,
+                lineno=node.lineno,
+                end_lineno=end_lineno,
+                loc=loc,
+                sloc=sloc,
+                cyclomatic_complexity=visitor.complexity,
+                max_nesting=visitor.max_nesting,
+                arg_count=_count_args(node.args),
+                has_docstring=has_doc,
+                is_async=is_async,
+            )
+        )
+
+        self._scope.append(node.name)
+        try:
+            for stmt in node.body:
+                self.visit(stmt)
+        finally:
+            self._scope.pop()
+
+
+def collect_module_metrics(source: str, tree: ast.Module) -> dict[str, object]:
+    """Return LOC, SLOC, docstring counts, class count, and function metrics for a module."""
+    collector = _ModuleMetricsCollector(source, tree)
+    for stmt in tree.body:
+        collector.visit(stmt)
+    return {
+        "loc": len(source.splitlines()),
+        "sloc": count_source_sloc(source),
+        "has_module_docstring": collector.has_module_docstring,
+        "class_count": collector.class_count,
+        "documented_symbols": collector.documented_symbols,
+        "total_documentable_symbols": collector.total_documentable_symbols,
+        "functions": collector.functions,
+    }

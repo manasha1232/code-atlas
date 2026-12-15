@@ -95,3 +95,45 @@ def _connected_method_components(method_attrs: list[set[str]]) -> int:
     return components
 
 
+def _analyze_class_node(node: ast.ClassDef) -> ClassMetric:
+    """Compute method counts, attribute sharing, and LCOM4 cohesion score for one class."""
+    methods = [
+        stmt
+        for stmt in node.body
+        if isinstance(stmt, (ast.FunctionDef, ast.AsyncFunctionDef))
+    ]
+    public_methods = sum(1 for m in methods if not m.name.startswith("_"))
+    attr_sets = [_method_instance_attrs(m) for m in methods]
+    all_attrs = {attr for group in attr_sets for attr in group}
+
+    non_dunder_attrs = [
+        _method_instance_attrs(m)
+        for m in methods
+        if not (m.name.startswith("__") and m.name.endswith("__"))
+    ]
+    components = _connected_method_components(non_dunder_attrs)
+    if len(non_dunder_attrs) <= 1:
+        cohesion = 1.0
+    else:
+        cohesion = round(1.0 / max(1, components), 3)
+
+    return ClassMetric(
+        name=node.name,
+        lineno=node.lineno,
+        method_count=len(methods),
+        public_method_count=public_methods,
+        attribute_count=len(all_attrs),
+        lcom_components=max(1, components) if non_dunder_attrs else 1,
+        cohesion_score=cohesion,
+        has_docstring=ast.get_docstring(node) is not None,
+    )
+
+
+def collect_class_metrics(tree: ast.Module) -> list[ClassMetric]:
+    """Collect cohesion metrics for all top-level and nested classes in a module."""
+    classes: list[ClassMetric] = []
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ClassDef):
+            classes.append(_analyze_class_node(node))
+    classes.sort(key=lambda c: (c.lineno, c.name))
+    return classes
